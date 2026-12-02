@@ -264,6 +264,8 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 }
 @container (max-width: 680px) {
   .bento.bento > *, .bento.room-page > * { grid-column: 1 / -1; }
+  /* The four-appliance pairing rule above is more specific than `.bento.bento > *`; one column here too. */
+  .bento:not(.room-page):has(> flatwhite-printer-card) > :is(flatwhite-dishwasher-card, flatwhite-tesla-card, flatwhite-vacuum-card, flatwhite-printer-card), .bento.room-page > flatwhite-printer-card { grid-column: 1 / -1; }
   h1 { font-size: 30px; }
   .clock { display: none; }
   .page-header { flex-wrap: wrap; align-items: flex-start; }
