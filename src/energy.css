@@ -27,6 +27,17 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .live { display: inline-flex; align-items: center; gap: 7px; height: 32px; margin-top: 4px; padding: 0 12px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #30d158; box-shadow: 0 0 0 3px rgba(48, 209, 88, .18); }
 
+/* Day | Week | Month, and paging */
+.controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.views { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.view { height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.view[aria-pressed="true"] { color: var(--fg); background: var(--chip, rgba(255, 255, 255, .85)); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.energy.dark .view[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }
+.spacer { flex: 1; }
+.step { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.step:disabled { opacity: .35; cursor: default; }
+.step ha-icon { --mdc-icon-size: 20px; }
+
 /* The day */
 .summary { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .figure { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -47,32 +58,55 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 /* Hour by hour */
 .hours { display: grid; gap: 6px; padding: 14px 14px 10px; border-radius: 22px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); min-width: 0; }
 .hour-bars { height: 110px; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 3px; }
+.hour { height: 100%; display: flex; align-items: flex-end; min-width: 0; border-radius: 4px; }
+.hour .bar { width: 100%; }
+.hour.selected .bar, .range-day.selected .stack { opacity: 1; box-shadow: 0 0 0 2px var(--fg); }
+.hour-bars:has(.selected) .hour:not(.selected) .bar, .range-bars:has(.selected) .range-day:not(.selected) .stack { opacity: .45; }
+.readout { min-height: 17px; font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.readout.hint { font-weight: 500; color: var(--muted); }
 .bar { height: var(--h); min-height: 0; border-radius: 4px 4px 2px 2px; background: var(--day); opacity: .9; }
 .bar.night { background: var(--night); } .bar.peak { background: var(--peak); }
 .bar.missing { height: 3px; background: var(--track); opacity: 1; }
 .ticks { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The week and the month */
-.week { display: grid; grid-template-rows: 1fr auto; gap: 12px; min-width: 0; }
-.day-bars { min-height: 110px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
-.wday { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 6px; min-height: 0; }
-.day-bar { align-self: end; width: 100%; max-width: 22px; height: var(--h); border-radius: 999px; background: color-mix(in srgb, var(--fg) 24%, transparent); }
-.wday.current .day-bar { background: var(--active); box-shadow: 0 6px 16px -8px var(--glow); }
-.day-label { font-size: 11px; font-weight: 650; color: var(--muted); }
-.wday.current .day-label { color: var(--fg); }
 .month { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; font-weight: 600; }
 .month-name { color: var(--muted); }
 .month-value { font-variant-numeric: tabular-nums; }
 .month-compare { color: var(--muted); font-weight: 500; }
 
+/* Day by day (Week and Month) */
+.range { display: grid; gap: 6px; padding: 14px 14px 10px; border-radius: 22px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); min-width: 0; }
+.plot { position: relative; height: 140px; padding-top: 18px; }
+.range-bars, .range-labels { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr)); gap: 3px; }
+.range-bars { height: 100%; align-items: end; }
+.range-bars.dense, .range-labels.dense { gap: 2px; }
+.range-day { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; border-radius: 4px; }
+.stack { height: var(--h); min-height: 3px; display: flex; flex-direction: column-reverse; border-radius: 4px 4px 2px 2px; overflow: hidden; opacity: .9; }
+.seg { flex-basis: 0; min-height: 0; background: var(--day); }
+.seg.night { background: var(--night); } .seg.peak { background: var(--peak); }
+.range-day.empty-slot::after { content: ''; height: 3px; border-radius: 2px; background: var(--track); }
+.range-day.peak-day .stack { opacity: 1; box-shadow: 0 0 0 2px var(--fg); }
+.peak-tag { position: absolute; left: 50%; bottom: calc(var(--h) + 4px); transform: translateX(-50%); font-size: 10.5px; font-weight: 700; color: var(--fg); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.avg { position: absolute; left: 0; right: 0; bottom: var(--h); border-top: 1.5px dashed color-mix(in srgb, var(--fg) 45%, transparent); pointer-events: none; }
+.avg::after { content: attr(data-label); position: absolute; right: 0; bottom: 2px; font-size: 10px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.range-labels { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.range-labels span { overflow: visible; white-space: nowrap; }
+.band-share { color: var(--muted); font-weight: 500; }
+
 .empty { margin: 0; font-size: 14px; color: var(--muted); }
 .empty:empty { display: none; }
-.energy[data-empty] > :is(.summary, .hours, .week) { display: none; }
+.retry { margin-left: 4px; padding: 4px 10px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); font-size: 13px; font-weight: 650; color: var(--fg); }
+.energy[data-empty] > :is(.controls, .summary, .hours, .range) { display: none; }
+.energy[data-none] > :is(.summary, .hours, .range) { display: none; }
+.energy:not([data-view="day"]) > .hours, .energy[data-view="day"] > .range { display: none; }
 
 /* Wide: the day, its hours and the week side by side. */
 @container (min-width: 760px) {
-  .energy { grid-template-columns: minmax(180px, .8fr) minmax(0, 2fr) minmax(200px, 1fr); column-gap: 22px; }
-  .energy > header, .energy > .empty { grid-column: 1 / -1; }
+  .energy { grid-template-columns: minmax(180px, .8fr) minmax(0, 3fr); column-gap: 22px; }
+  .energy > header, .energy > .controls, .energy > .empty { grid-column: 1 / -1; }
   .hours { align-self: stretch; grid-template-rows: 1fr auto; }
   .hour-bars { height: auto; min-height: 120px; }
+  .range { align-self: stretch; grid-template-rows: 1fr auto; }
+  .plot { height: auto; min-height: 140px; }
 }
