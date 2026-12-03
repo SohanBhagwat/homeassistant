@@ -53,7 +53,11 @@
 - **3D printer** (Bambu Lab): live camera while printing, progress and layers, temperatures and AMS filament colours.
 
 **Electricity**
-- Your meter's latest day against your usual, the cost, that day hour by hour coloured by night, day and peak rates, the last seven days and the month so far. Works with meters that report a day late (ESB Networks in Ireland) and adds a live kW reading when you have a power sensor.
+- **Day | Week | Month**, with **‹ ›** to page back through earlier days, weeks and months.
+- **Day**: your meter's latest day against your usual, the cost, and that day hour by hour coloured by night, day and peak rates, plus the month so far against last month.
+- **Week and Month** (the last 7 or 30 days): one bar per day stacked by rate, your **peak day** marked with its total, a dashed daily average, the period total against the period before, and the night / day / peak split in kWh and %.
+- **Tap any bar** to read it (works on phones); tap a day again to open it hour by hour.
+- Works with meters that report a day late (ESB Networks in Ireland: see [Irish smart meters](#irish-smart-meters-esb-networks)) and adds a live kW reading when you have a power sensor.
 
 **Network**
 - Internet status and latency, the last speed test with a **Run test** button, Technitium ad blocking with **Pause 5 min**, and your Tailscale devices.
@@ -132,6 +136,14 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | Electricity | The grid consumption (and its cost) you chose in **Settings → Energy**. |
 
 Each appliance also appears on the room page of the area its device is in. So the easiest way to tidy things up is in Home Assistant itself: give devices an area, hide entities you don't want, and rename things there.
+
+### Irish smart meters (ESB Networks)
+
+1. In HACS, add `https://github.com/antoine-voiry/home-assistant-esb-smart-meter-integration` as a custom repository of type **Integration**, download **ESB Smart Meter** and restart Home Assistant.
+2. **Settings → Devices & services → Add integration → ESB Smart Meter**, with your ESB Networks email, password and MPRN. ESB allows only a couple of logins a day, so if it reports too many attempts or a CAPTCHA, try again tomorrow.
+3. **Settings → Energy → Electricity grid → Add consumption** and pick **ESB Smart Meter (your MPRN) Usage**.
+
+Flatwhite then finds it on its own. ESB data arrives a day or two late, so the card shows the latest day the meter has reported; until the first import it says "No readings yet".
 
 ## Configuration
 

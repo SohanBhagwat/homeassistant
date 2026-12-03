@@ -54,6 +54,8 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   });
   /** Oldest day the 70-day daily totals cover. */
   private dailyFrom = 0;
+  /** The card's height when render() started, kept while a period loads. */
+  private heldHeight = 0;
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -235,6 +237,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const n = this.nodes, err = this.windows.errorFor(from, to);
     if (!err) return false;
     n.card.toggleAttribute('data-none', true);
+    this.loading(false);
     const retry = el('button', 'retry', 'Try again') as HTMLButtonElement;
     retry.type = 'button';
     retry.addEventListener('click', () => { n.empty.textContent = 'Reading the meter…'; void this.loadWindow(from, to); });
@@ -306,11 +309,12 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!cached) {
       if (this.showError(range.from, range.to)) return;
       void this.loadWindow(range.from, range.to);
-      card.toggleAttribute('data-none', true);
+      this.loading(true, this.heldHeight);
       (n.prev as HTMLButtonElement).disabled = false;
       n.empty.textContent = 'Reading the meter…';
       return;
     }
+    this.loading(false);
     const sum = summarize(cached.hourly, range.shown.days, h => this.band(h));
     (n.prev as HTMLButtonElement).disabled = !sum.daysWithData;
     card.toggleAttribute('data-none', !sum.daysWithData);
@@ -384,9 +388,21 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     }));
   }
 
+  /**
+   * While a period loads, keep the card at least as tall as it was and dim what it showed.
+   * Collapsing it made the page shorter, so at the bottom of a dashboard the browser
+   * scrolled up (on iOS it stays there).
+   */
+  private loading(on: boolean, height = 0) {
+    const card = this.nodes.card;
+    card.toggleAttribute('data-loading', on);
+    card.style.minHeight = on ? `${Math.max(height, parseFloat(card.style.minHeight) || 0)}px` : '';
+  }
+
   private render() {
     const n = this.nodes;
     if (!n.card) return;
+    this.heldHeight = n.card.offsetHeight;
     const anchor = anchorDay(this.hourly, this.daily);
     const card = n.card;
     card.toggleAttribute('data-empty', !anchor);
@@ -417,7 +433,8 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const waiting = this.offset > 0 && !this.cached(range.from, range.to);
     const none = this.offset > 0 && !waiting && !hours.length;
     (n.prev as HTMLButtonElement).disabled = none;
-    card.toggleAttribute('data-none', none || waiting);
+    card.toggleAttribute('data-none', none);
+    this.loading(waiting, this.heldHeight);
     n.empty.textContent = none ? 'No readings for this day.' : waiting ? 'Reading the meter…' : '';
     const today = startOfDay(Date.now());
     const label = day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' }).format(day);
