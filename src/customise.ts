@@ -1,6 +1,9 @@
 // Applies the user's `customise` settings (from the in-card Customise mode) to the resolved config. Pure.
 export type CardKey = 'weather' | 'rooms' | 'media' | 'coffee' | 'tv' | 'lights' | 'dishwasher' | 'tesla' | 'vacuum' | 'printer' | 'network' | 'energy';
 export const CARD_KEYS: CardKey[] = ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'];
+/** The cards `placement:` can put on a room page. */
+export type ApplianceKey = Exclude<CardKey, 'weather' | 'rooms' | 'media' | 'lights'>;
+export const APPLIANCE_KEYS: ApplianceKey[] = ['coffee', 'tv', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'];
 
 export type CustomiseConfig = {
   rooms?: { order?: string[]; hidden?: string[]; names?: Record<string, string>; icons?: Record<string, string> };
@@ -41,7 +44,7 @@ export type Edit =
   | { kind: 'roomName'; id: string; name?: string }
   | { kind: 'roomIcon'; id: string; icon?: string }
   | { kind: 'hide'; list: 'rooms' | 'overview' | 'entities'; id: string; hidden: boolean }
-  | { kind: 'place'; card: Exclude<CardKey, 'weather' | 'rooms' | 'media' | 'lights'>; room?: string };
+  | { kind: 'place'; card: ApplianceKey; room?: string };
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 

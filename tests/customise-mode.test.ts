@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { applyEdits, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { CustomiseSession, dashboardPath, dropIndex, dropTarget, moveItem, pressIntent, roomSheetEdits, saveCustomise, type Rect } from '../src/customise-mode';
+import { CustomiseSession, dashboardPath, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise } from '../src/customise-mode';
+import { dropIndex, dropTarget, moveItem, pressIntent, type Rect } from '../src/drag';
 import type { Hass } from '../src/types';
 
 const HOME = 'custom:flatwhite-home-card';
@@ -206,5 +207,41 @@ describe('pressIntent', () => {
     expect(pressIntent('touch', 8, false)).toBe('scroll');
     expect(pressIntent('touch', 30, false)).toBe('scroll');
     expect(pressIntent('touch', 3, true)).toBe('drag');
+  });
+});
+
+describe('overviewMoveOrder', () => {
+  const full = ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'] as const;
+  test('puts the shown cards in their new order, in the slots they held, and keeps absent cards where they were', () => {
+    expect(overviewMoveOrder([...full], ['lights', 'weather', 'media'])).toEqual(
+      ['lights', 'rooms', 'weather', 'coffee', 'tv', 'media', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy']);
+  });
+  test('an unchanged order gives back the same sequence', () => {
+    expect(overviewMoveOrder([...full], ['weather', 'tv', 'energy'])).toEqual([...full]);
+  });
+});
+
+describe('placementState', () => {
+  const rooms = ['kitchen', 'studio', 'garage'];
+  test('shows the placement when set, else where Flatwhite found it', () => {
+    expect(placementState('garage', 'studio', rooms)).toEqual({ value: 'garage', found: 'studio' });
+    expect(placementState(undefined, 'studio', rooms)).toEqual({ value: 'studio', found: 'studio' });
+    expect(placementState('none', 'studio', rooms)).toEqual({ value: 'none', found: 'studio' });
+  });
+  test('a room with no page (unknown id or empty) counts as Overview only', () => {
+    expect(placementState(undefined, 'living_room', rooms)).toEqual({ value: 'none', found: 'none' });
+    expect(placementState(undefined, '', rooms)).toEqual({ value: 'none', found: 'none' });
+    expect(placementState('attic', 'studio', rooms)).toEqual({ value: 'none', found: 'studio' });
+  });
+});
+
+describe('placementEdit', () => {
+  test('a different room or Overview only is written', () => {
+    expect(placementEdit('printer', 'garage', 'studio')).toEqual({ kind: 'place', card: 'printer', room: 'garage' });
+    expect(placementEdit('printer', 'none', 'studio')).toEqual({ kind: 'place', card: 'printer', room: 'none' });
+  });
+  test('choosing where Flatwhite found it clears the entry', () => {
+    expect(placementEdit('printer', 'studio', 'studio')).toEqual({ kind: 'place', card: 'printer' });
+    expect(placementEdit('energy', 'none', 'none')).toEqual({ kind: 'place', card: 'energy' });
   });
 });

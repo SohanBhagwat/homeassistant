@@ -314,6 +314,34 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 .room-edit[data-drop="before"]::after { left: -3.5px; }
 .room-edit[data-drop="after"]::after { right: -3.5px; }
 
+/* Cards while customising: the edit chrome lives in a layer over `main` (the cards are inert). Each card gets an
+ * outline with a bar (grip, name, Move earlier / later, eye) and appliances a Show in room menu; the whole outline
+ * drags. Hidden cards and left-out lights and speakers fade; their eyes stay clear so they can be brought back. */
+.home[data-customising] main { position: relative; }
+.edit-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.card-edit, .entity-edit { position: absolute; box-sizing: border-box; }
+.card-edit { pointer-events: auto; cursor: grab; border-radius: 30px; box-shadow: inset 0 0 0 2px var(--focus); display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; }
+.card-edit-bar, .card-room { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border-radius: 999px; background: var(--glass-strong); -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%); box-shadow: inset 0 0 0 1px var(--rim-low), 0 8px 20px -10px var(--drop); }
+.card-grip { display: grid; place-items: center; color: var(--muted); }
+.card-grip ha-icon, .card-tool ha-icon { --mdc-icon-size: 20px; }
+.card-edit-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tools { display: flex; gap: 2px; cursor: default; }
+.card-tool { -webkit-appearance: none; appearance: none; border: 0; width: 36px; height: 36px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: transparent; color: var(--fg); pointer-events: auto; }
+.card-tool:disabled { opacity: .35; }
+@media (hover: hover) { .card-tool:hover:not(:disabled) { background: var(--well-hover); } }
+.card-room { align-self: flex-start; max-width: 100%; cursor: default; font-size: 13px; font-weight: 600; color: var(--muted); }
+.card-room select { min-height: 32px; max-width: 100%; min-width: 0; border: 0; border-radius: 999px; padding: 0 10px; background: var(--well); color: var(--fg); font: inherit; font-size: 14px; }
+.card-edit.hidden-card { box-shadow: inset 0 0 0 2px var(--rim-low); }
+.card-edit.hidden-card .card-edit-name { color: var(--muted); }
+.bento > [data-overview-hidden], .light-tile.left-out, .speaker.left-out { opacity: .35; }
+.card-edit.dragging { z-index: 2; cursor: grabbing; background: color-mix(in srgb, var(--glass-strong) 70%, transparent); box-shadow: inset 0 0 0 2px var(--focus), 0 18px 40px -14px var(--drop); }
+.card-edit[data-drop]::after { content: ''; position: absolute; left: 12px; right: 12px; height: 4px; border-radius: 2px; background: var(--focus); }
+.card-edit[data-drop="before"]::after { top: -12px; }
+.card-edit[data-drop="after"]::after { bottom: -12px; }
+.entity-edit { z-index: 1; }
+.entity-eye { position: absolute; top: 6px; right: 6px; background: var(--glass-strong); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.entity-eye.left-out { color: var(--muted); }
+
 /* ---------- Responsive (by available width, not device) ---------- */
 @container (max-width: 1060px) {
   .bento > * { grid-column: span 6; }
