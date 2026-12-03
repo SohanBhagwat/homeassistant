@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { applyEdits, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { CustomiseSession, dashboardPath, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise } from '../src/customise-mode';
+import { applyEdits, CARD_KEYS, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
+import { CustomiseSession, dashboardPath, orderEdit, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise } from '../src/customise-mode';
 import { dropIndex, dropTarget, moveItem, pressIntent, type Rect } from '../src/drag';
 import type { Hass } from '../src/types';
 
@@ -243,5 +243,29 @@ describe('placementEdit', () => {
   test('choosing where Flatwhite found it clears the entry', () => {
     expect(placementEdit('printer', 'studio', 'studio')).toEqual({ kind: 'place', card: 'printer' });
     expect(placementEdit('energy', 'none', 'none')).toEqual({ kind: 'place', card: 'energy' });
+  });
+});
+
+describe('orderEdit', () => {
+  const natural = ['living_room', 'kitchen', 'bedroom'];
+  test('a changed order is written', () => {
+    expect(orderEdit('roomOrder', ['kitchen', 'living_room', 'bedroom'], natural)).toEqual({ kind: 'roomOrder', order: ['kitchen', 'living_room', 'bedroom'] });
+  });
+  test('rooms put back in their natural order leave no customise behind', () => {
+    const base = { type: HOME, discover: true };
+    const e = [orderEdit('roomOrder', ['kitchen', 'living_room', 'bedroom'], natural), orderEdit('roomOrder', [...natural], natural)];
+    expect(e[1]).toEqual({ kind: 'roomOrder', order: [] });
+    expect(applyEdits(base, e)).toEqual(base);
+  });
+  test('the overview put back in its default order leaves no customise behind', () => {
+    const base = { type: HOME };
+    const moved = overviewMoveOrder([...CARD_KEYS], ['rooms', 'weather']);
+    const e = [orderEdit('overviewOrder', moved, CARD_KEYS), orderEdit('overviewOrder', overviewMoveOrder(moved, ['weather', 'rooms']), CARD_KEYS)];
+    expect(e[1]).toEqual({ kind: 'overviewOrder', order: [] });
+    expect(applyEdits(base, e)).toEqual(base);
+  });
+  test('the default order clears an order saved earlier, keeping the rest of customise', () => {
+    const base = { type: HOME, customise: { rooms: { order: ['kitchen', 'living_room'], hidden: ['garage'] } } };
+    expect(applyEdits(base, [orderEdit('roomOrder', [...natural], natural)])).toEqual({ type: HOME, customise: { rooms: { hidden: ['garage'] } } });
   });
 });

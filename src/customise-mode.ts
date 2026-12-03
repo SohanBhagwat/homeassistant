@@ -1,5 +1,5 @@
 // Customise mode: the edit session, saving it to the dashboard, and the edit chrome drawn over the home page.
-import { APPLIANCE_KEYS, applyEdits, type ApplianceKey, type CardKey, customiseYaml, findCards, type CardPath, type Edit, replaceAt, type Room } from './customise';
+import { APPLIANCE_KEYS, applyEdits, CARD_KEYS, type ApplianceKey, type CardKey, customiseYaml, findCards, type CardPath, type Edit, replaceAt, type Room } from './customise';
 import { dragReorder, moveItem } from './drag';
 import { button, el, icon, type Hass } from './types';
 
@@ -129,6 +129,15 @@ function blockDeviceTaps(page: HTMLElement) {
 }
 
 /**
+ * An order edit for `order`, or one that clears the saved order when `order` is the natural one (the rooms as
+ * discovered or written in `rooms:`, or the overview's default), so putting things back leaves no `customise` behind.
+ */
+export function orderEdit<K extends 'roomOrder' | 'overviewOrder'>(kind: K, order: Extract<Edit, { kind: K }>['order'], natural: readonly string[]): Extract<Edit, { kind: K }> {
+  const same = order.length === natural.length && order.every((id, i) => id === natural[i]);
+  return { kind, order: same ? [] : order } as Extract<Edit, { kind: K }>;
+}
+
+/**
  * The full overview order after the cards on the page were reordered: `shown` (the cards on the page, in their
  * new order) fill the slots those cards held in `order`; cards not on the page keep their places.
  */
@@ -173,7 +182,7 @@ function editCards(main: HTMLElement, view: CustomiseView) {
   const cards = [...bento.querySelectorAll<HTMLElement>(':scope > [data-card]')].sort((a, b) => Number(a.style.order) - Number(b.style.order));
   const shown = cards.map(c => c.dataset.card as CardKey);
   const hidden = new Set(view.overviewHidden);
-  const reorder = (keys: CardKey[], focus?: string) => view.edit([{ kind: 'overviewOrder', order: overviewMoveOrder(view.overviewOrder, keys) }], focus);
+  const reorder = (keys: CardKey[], focus?: string) => view.edit([orderEdit('overviewOrder', overviewMoveOrder(view.overviewOrder, keys), CARD_KEYS)], focus);
   const boxes = cards.map((card, at) => {
     const key = shown[at], name = CARD_NAMES[key], isHidden = hidden.has(key);
     const sel = `.card-edit[data-id="${key}"]`;
@@ -200,7 +209,7 @@ function editCards(main: HTMLElement, view: CustomiseView) {
     tools.append(move(at - 1, 'earlier', 'mdi:chevron-left'), move(at + 1, 'later', 'mdi:chevron-right'), eye);
     bar.append(grip, el('span', 'card-edit-name', name), tools);
     box.append(bar);
-    if ((APPLIANCE_KEYS as CardKey[]).includes(key)) box.append(roomMenu(key as ApplianceKey, view, `${sel} select`));
+    if ((APPLIANCE_KEYS as CardKey[]).includes(key)) box.append(roomMenu(key as ApplianceKey, name, view, `${sel} select`));
     covers.push([card, box]);
     return box;
   });
@@ -225,12 +234,13 @@ function editCards(main: HTMLElement, view: CustomiseView) {
 }
 
 /** Show in room: every room in bar order (hidden ones marked), then Overview only. */
-function roomMenu(card: ApplianceKey, view: CustomiseView, focus: string) {
+function roomMenu(card: ApplianceKey, name: string, view: CustomiseView, focus: string) {
   const { value, found } = view.placement(card);
   const hidden = new Set(view.hiddenRooms);
   const field = el('label', 'card-room');
   field.dataset.noDrag = '';
   const select = el('select');
+  select.setAttribute('aria-label', `Show ${name} in room`);
   for (const r of view.rooms) select.append(new Option(hidden.has(r.id) ? `${r.name} (hidden)` : r.name, r.id));
   select.append(new Option('Overview only', 'none'));
   select.value = value;
@@ -313,7 +323,7 @@ function editRoomBar(page: HTMLElement, view: CustomiseView) {
     return pill;
   });
   dock.append(...pills);
-  dragReorder(dock, pills, order => view.edit([{ kind: 'roomOrder', order }]));
+  dragReorder(dock, pills, order => view.edit([orderEdit('roomOrder', order, view.areaRooms.map(r => r.id))]));
 }
 
 /**
@@ -382,7 +392,7 @@ function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft, foc
     // Keep focus on the same button for the next press, or on the other one once the room reaches the end.
     const again = cls === 'earlier' ? to > 0 : to < ids.length - 1;
     const b = textButton(`Move ${cls}`, `customise-action room-move ${cls}`,
-      () => view.edit([{ kind: 'roomOrder', order: moveItem(ids, at, to) }], `.room-sheet .room-move.${again ? cls : cls === 'earlier' ? 'later' : 'earlier'}`));
+      () => view.edit([orderEdit('roomOrder', moveItem(ids, at, to), view.areaRooms.map(r => r.id))], `.room-sheet .room-move.${again ? cls : cls === 'earlier' ? 'later' : 'earlier'}`));
     b.disabled = at < 0 || to < 0 || to >= ids.length;
     return b;
   };
