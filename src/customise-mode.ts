@@ -132,9 +132,10 @@ export function moveItem<T>(list: T[], from: number, to: number): T[] {
 /**
  * Where a dragged item would land: the nearest other item to the pointer (by distance to its rect, so it works
  * for a row and for a wrapping grid), and whether the drop goes after it (pointer below it, or level with it and
- * past its middle). Null when there's nothing else to drop on.
+ * past its middle). In a single `row` only x counts: a pointer that drifts above or below the bar is treated
+ * as level with it. Null when there's nothing else to drop on.
  */
-export function dropTarget(rects: Rect[], from: number, x: number, y: number): { target: number; after: boolean } | null {
+export function dropTarget(rects: Rect[], from: number, x: number, y: number, row = false): { target: number; after: boolean } | null {
   let target = -1, best = Infinity;
   rects.forEach((r, i) => {
     if (i === from) return;
@@ -143,6 +144,7 @@ export function dropTarget(rects: Rect[], from: number, x: number, y: number): {
   });
   if (target < 0) return null;
   const r = rects[target];
+  if (row) y = Math.min(Math.max(y, r.top), r.bottom);
   return { target, after: y > r.bottom || (y >= r.top && x >= (r.left + r.right) / 2) };
 }
 
@@ -208,7 +210,7 @@ export function dragReorder(container: HTMLElement, items: HTMLElement[], onDrop
     const place = () => {
       const tx = x - start.clientX + container.scrollLeft - scrollX, ty = row ? 0 : y - start.clientY + container.scrollTop - scrollY;
       item.style.transform = `translate(${tx}px, ${ty}px)`;
-      const hit = dropTarget(items.map(i => i.getBoundingClientRect()), from, x, y);
+      const hit = dropTarget(items.map(i => i.getBoundingClientRect()), from, x, y, row);
       to = hit ? dropIndex(from, hit.target, hit.after) : from;
       const mark = hit && to !== from ? items[hit.target] : undefined;
       if (marked && marked !== mark) delete marked.dataset.drop;

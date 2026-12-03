@@ -123,6 +123,20 @@ describe('dropTarget and dropIndex', () => {
     expect(dropTarget(row, 1, 150, 20)).toEqual({ target: 0, after: true });
   });
 
+  test('row: only x decides when the pointer drifts above or below the bar', () => {
+    const ids = ['a', 'b', 'c'];
+    const land = (from: number, x: number, y: number) => {
+      const hit = dropTarget(row, from, x, y, true)!;
+      return moveItem(ids, from, dropIndex(from, hit.target, hit.after));
+    };
+    expect(dropTarget(row, 0, 500, -5, true)).toEqual({ target: 2, after: true });
+    expect(land(0, 500, -5)).toEqual(['b', 'c', 'a']); // last slot from above
+    expect(land(0, 500, 60)).toEqual(['b', 'c', 'a']); // last slot from below
+    expect(land(2, -20, -5)).toEqual(['c', 'a', 'b']); // first slot from above
+    expect(land(2, -20, 60)).toEqual(['c', 'a', 'b']); // first slot from below
+    expect(land(0, 120, 60)).toEqual(ids); // left half of b, below: stays put
+  });
+
   test('row: the new index of the dragged item', () => {
     expect(dropIndex(0, 1, false)).toBe(0); // before b: already there
     expect(dropIndex(0, 1, true)).toBe(1);
