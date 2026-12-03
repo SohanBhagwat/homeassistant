@@ -1,6 +1,6 @@
 // Run with TZ=Europe/Dublin (see package.json "test"): the clock-change cases depend on it.
 import { describe, expect, test } from 'bun:test';
-import { addDays, anchorDay, bandOf, comparePct, startOfDay, summarize, windowFor, type Point, type RangeSummary } from '../src/energy-range';
+import { addDays, anchorDay, bandOf, comparePct, monthToDate, startOfDay, summarize, windowFor, WindowCache, type Point, type RangeSummary } from '../src/energy-range';
 
 const D = (y: number, m: number, d: number) => new Date(y, m - 1, d).getTime();
 const H = 3600000;
@@ -111,5 +111,65 @@ describe('comparePct', () => {
   });
   test('compare hides empty current', () => {
     expect(comparePct(week([0, 0, 0, 0, 0, 0, 0]), week([10, 10, 10, 10, 10, 10, 10]))).toBeNull();
+  });
+});
+
+describe('WindowCache', () => {
+  const deferred = <T,>() => { let resolve!: (v: T) => void, reject!: (e: any) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+  test('dedupes a window already in flight', async () => {
+    let calls = 0; const d = deferred<string>();
+    const c = new WindowCache<string>(() => { calls++; return d.promise; });
+    const a = c.load(1, 2), b = c.load(1, 2);
+    d.resolve('x'); await Promise.all([a, b]);
+    expect(calls).toBe(1);
+    expect(c.get(1, 2)).toBe('x');
+  });
+  test('an error is reported, not cached as empty, and can be retried', async () => {
+    let calls = 0;
+    const c = new WindowCache<string>(async () => { calls++; if (calls === 1) throw new Error('socket closed'); return 'ok'; });
+    await c.load(1, 2);
+    expect(c.get(1, 2)).toBeUndefined();
+    expect(c.errorFor(1, 2)).toBe('socket closed');
+    await c.load(1, 2);
+    expect(c.get(1, 2)).toBe('ok');
+    expect(c.errorFor(1, 2)).toBeUndefined();
+  });
+  test('the latest requested window wins', async () => {
+    const slow = deferred<string>(), fast = deferred<string>();
+    const c = new WindowCache<string>(from => (from === 1 ? slow.promise : fast.promise));
+    const a = c.load(1, 2), b = c.load(3, 4);
+    fast.resolve('b'); expect(await b).toBe(true);
+    slow.resolve('a'); expect(await a).toBe(false);
+    expect(c.get(1, 2)).toBe('a');
+  });
+  test('force refetches but keeps the old value until the new one arrives', async () => {
+    let n = 0; const d = deferred<string>();
+    const c = new WindowCache<string>(() => (++n === 1 ? Promise.resolve('old') : d.promise));
+    await c.load(1, 2);
+    const again = c.load(1, 2, true);
+    expect(c.get(1, 2)).toBe('old');
+    d.resolve('new'); await again;
+    expect(c.get(1, 2)).toBe('new');
+  });
+  test('a cached window is not fetched again', async () => {
+    let calls = 0;
+    const c = new WindowCache<string>(async () => { calls++; return 'x'; });
+    await c.load(1, 2); await c.load(1, 2);
+    expect(calls).toBe(1);
+  });
+});
+
+describe('monthToDate', () => {
+  const daily = (from: number, n: number, kwh: number): Point[] => Array.from({ length: n }, (_, i) => ({ start: addDays(from, i), change: kwh }));
+  test('month so far against the same days last month', () => {
+    const data = daily(D(2026, 10, 1), 70, 10);
+    expect(monthToDate(data, D(2026, 11, 5), D(2026, 10, 1))).toEqual({ month: 50, last: 50 });
+  });
+  test('no comparison when last month is older than the data fetched', () => {
+    const data = daily(D(2026, 9, 25), 70, 10);
+    expect(monthToDate(data, D(2026, 10, 28), D(2026, 9, 25))).toEqual({ month: 280, last: null });
+  });
+  test('nothing when the month itself starts before the data fetched', () => {
+    expect(monthToDate(daily(D(2026, 9, 25), 70, 10), D(2026, 9, 28), D(2026, 9, 25))).toBeNull();
   });
 });

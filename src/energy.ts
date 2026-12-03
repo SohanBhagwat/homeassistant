@@ -1,5 +1,5 @@
 import { el, icon, moreInfo, type Hass } from './types';
-import { addDays, anchorDay, bandOf, comparePct, startOfDay, summarize, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
+import { addDays, anchorDay, bandOf, comparePct, monthToDate, startOfDay, summarize, VIEW_DAYS, windowFor, WindowCache, type Band, type Point, type View } from './energy-range';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -45,8 +45,15 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   private offset = 0;
   private selected?: number;
   /** Hourly (and daily cost) points per fetched window, keyed `${from}-${to}`. */
-  private windows = new Map<string, { hourly: Point[]; cost: Point[] }>();
-  private request = 0;
+  private windows = new WindowCache<{ hourly: Point[]; cost: Point[] }>(async (from, to) => {
+    const [hourly, cost] = await Promise.all([
+      this.stats(this.config.statistic, 'hour', from, to),
+      this.config.cost ? this.stats(this.config.cost, 'day', from, to) : Promise.resolve([] as Point[]),
+    ]);
+    return { hourly, cost };
+  });
+  /** Oldest day the 70-day daily totals cover. */
+  private dailyFrom = 0;
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -56,7 +63,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!config?.statistic) throw Error('Set statistic to your grid consumption (as chosen in Settings → Energy).');
     const changed = config.statistic !== this.config.statistic || config.cost !== this.config.cost;
     this.config = { ...config };
-    if (changed) { this.fetchedAt = 0; this.hourly = []; this.daily = []; this.costDaily = []; this.windows.clear(); }
+    if (changed) { this.fetchedAt = 0; this.hourly = []; this.daily = []; this.costDaily = []; this.windows.clear(); this.dailyFrom = 0; }
     this.build();
     this.update();
   }
@@ -194,10 +201,16 @@ export class FlatwhiteEnergyCard extends HTMLElement {
       const today = startOfDay(now);
       const [hourly, daily, costDaily] = await Promise.all([
         this.stats(this.config.statistic, 'hour', today - 4 * DAY, now),
-        this.stats(this.config.statistic, 'day', startOfDay(today - 70 * DAY), now),
-        this.config.cost ? this.stats(this.config.cost, 'day', startOfDay(today - 70 * DAY), now) : Promise.resolve([]),
+        this.stats(this.config.statistic, 'day', addDays(today, -70), now),
+        this.config.cost ? this.stats(this.config.cost, 'day', addDays(today, -70), now) : Promise.resolve([]),
       ]);
-      this.hourly = hourly; this.daily = daily; this.costDaily = costDaily; this.failed = ''; this.windows.clear();
+      this.hourly = hourly; this.daily = daily; this.costDaily = costDaily; this.failed = ''; this.dailyFrom = addDays(today, -70);
+      // Past windows don't change; refetch the shown one in the background only if it reaches the last few days.
+      const anchor = anchorDay(this.hourly, this.daily);
+      if (anchor && (this.view !== 'day' || this.offset > 0)) {
+        const r = this.shownRange(anchor.day);
+        if (r.to > addDays(today, -4)) void this.loadWindow(r.from, r.to, true);
+      }
     } catch (e: any) {
       this.failed = e?.message || 'Could not read the energy statistics.';
     } finally {
@@ -211,22 +224,23 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const shown = windowFor(this.view, anchor, this.offset);
     return { shown, from: addDays(shown.from, -VIEW_DAYS[this.view]), to: shown.to };
   }
-  private cached(from: number, to: number) { return this.windows.get(`${from}-${to}`); }
-  private async loadWindow(from: number, to: number) {
-    const key = `${from}-${to}`;
-    if (this.windows.has(key) || !this.data?.callWS) return;
-    const token = ++this.request;
-    try {
-      const [hourly, cost] = await Promise.all([
-        this.stats(this.config.statistic, 'hour', from, to),
-        this.config.cost ? this.stats(this.config.cost, 'day', from, to) : Promise.resolve([]),
-      ]);
-      this.windows.set(key, { hourly, cost });
-    } catch (e: any) {
-      this.windows.set(key, { hourly: [], cost: [] });
-      if (token === this.request) this.failed = e?.message || 'Could not read the energy statistics.';
-    }
-    if (token === this.request) this.render();
+  private cached(from: number, to: number) { return this.windows.get(from, to); }
+  /** Fetches a window unless it is cached or already on its way; re-renders if it is still the one asked for. */
+  private async loadWindow(from: number, to: number, force = false) {
+    if (!this.data?.callWS) return;
+    if (await this.windows.load(from, to, force)) this.render();
+  }
+  /** "Couldn't read the meter: …" for a window whose fetch failed; ‹ › stay usable and a tap on Retry tries again. */
+  private showError(from: number, to: number) {
+    const n = this.nodes, err = this.windows.errorFor(from, to);
+    if (!err) return false;
+    n.card.toggleAttribute('data-none', true);
+    const retry = el('button', 'retry', 'Try again') as HTMLButtonElement;
+    retry.type = 'button';
+    retry.addEventListener('click', () => { n.empty.textContent = 'Reading the meter…'; void this.loadWindow(from, to); });
+    n.empty.replaceChildren(`Couldn't read the meter: ${err} `, retry);
+    (n.prev as HTMLButtonElement).disabled = false;
+    return true;
   }
 
   private update() {
@@ -290,8 +304,10 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     n.compare.hidden = n.cost.hidden = n.bands.hidden = n.month.hidden = true;
     const cached = this.cached(range.from, range.to);
     if (!cached) {
+      if (this.showError(range.from, range.to)) return;
       void this.loadWindow(range.from, range.to);
       card.toggleAttribute('data-none', true);
+      (n.prev as HTMLButtonElement).disabled = false;
       n.empty.textContent = 'Reading the meter…';
       return;
     }
@@ -393,6 +409,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (this.offset === 0) hours = this.hourly.filter(h => startOfDay(h.start) === day);
     else {
       const cached = this.cached(range.from, range.to);
+      if (!cached && this.showError(range.from, range.to)) return;
       if (!cached) void this.loadWindow(range.from, range.to);
       hours = (cached?.hourly ?? []).filter(h => startOfDay(h.start) === day);
     }
@@ -445,15 +462,13 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     this.showSelection(n.hours, n.hourBars);
 
     // Month so far against the same days last month.
-    const first = new Date(day); first.setDate(1);
-    const monthStart = first.getTime();
-    const prev = new Date(first); prev.setMonth(prev.getMonth() - 1);
-    const span = Math.round((day - monthStart) / DAY);
-    const prevEnd = startOfDay(prev.getTime() + span * DAY);
-    const sum = (a: number, b: number) => this.daily.filter(p => { const s = startOfDay(p.start); return s >= a && s <= b; }).reduce((t, p) => t + p.change, 0);
-    const month = sum(monthStart, day), last = sum(prev.getTime(), prevEnd);
+    // Only from the 70 days of daily totals in hand: older months get no line rather than a wrong one.
+    const mtd = monthToDate(this.daily, day, this.dailyFrom);
+    n.month.hidden = !mtd;
+    if (!mtd) return;
+    const { month, last } = mtd;
     const name = new Intl.DateTimeFormat(locale, { month: 'long' }).format(day);
     n.month.replaceChildren(el('span', 'month-name', name), el('span', 'month-value', `${fmt(month, 0)} kWh`));
-    if (last > 0) { const pct = Math.round((month / last - 1) * 100); n.month.append(el('span', 'month-compare', Math.abs(pct) < 3 ? 'same as last month' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'} than last month`)); }
+    if (last) { const pct = Math.round((month / last - 1) * 100); n.month.append(el('span', 'month-compare', Math.abs(pct) < 3 ? 'same as last month' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'} than last month`)); }
   }
 }

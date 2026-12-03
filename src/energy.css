@@ -96,6 +96,7 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 
 .empty { margin: 0; font-size: 14px; color: var(--muted); }
 .empty:empty { display: none; }
+.retry { margin-left: 4px; padding: 4px 10px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); font-size: 13px; font-weight: 650; color: var(--fg); }
 .energy[data-empty] > :is(.controls, .summary, .hours, .range) { display: none; }
 .energy[data-none] > :is(.summary, .hours, .range) { display: none; }
 .energy:not([data-view="day"]) > .hours, .energy[data-view="day"] > .range { display: none; }

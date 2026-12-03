@@ -72,3 +72,50 @@ export function comparePct(current: RangeSummary, previous: RangeSummary): numbe
   if (!current.daysWithData || previous.daysWithData < previous.days.length / 2 || !previous.average) return null;
   return Math.round((current.average / previous.average - 1) * 100);
 }
+
+/**
+ * Fetched windows by `${from}-${to}`. A window being fetched isn't fetched twice, an error is
+ * reported instead of being cached as "no readings", and `load` resolves true only for the
+ * window requested last, so a slow earlier response never takes over the screen.
+ */
+export class WindowCache<T> {
+  private done = new Map<string, T>();
+  private pending = new Map<string, Promise<void>>();
+  private errors = new Map<string, string>();
+  private latest = '';
+  constructor(private fetch: (from: number, to: number) => Promise<T>) {}
+  get(from: number, to: number) { return this.done.get(`${from}-${to}`); }
+  errorFor(from: number, to: number) { return this.errors.get(`${from}-${to}`); }
+  clear() { this.done.clear(); this.errors.clear(); }
+  /** Fetch unless cached or already in flight; `force` refetches while keeping the old value showing. */
+  async load(from: number, to: number, force = false): Promise<boolean> {
+    const key = `${from}-${to}`;
+    this.latest = key;
+    if ((!force && this.done.has(key)) || this.pending.has(key)) return false;
+    const p = this.fetch(from, to)
+      .then(v => { this.done.set(key, v); this.errors.delete(key); })
+      .catch((e: any) => { this.errors.set(key, e?.message || 'Could not read the energy statistics.'); })
+      .finally(() => this.pending.delete(key));
+    this.pending.set(key, p);
+    await p;
+    return this.latest === key;
+  }
+}
+
+/**
+ * The month so far up to `day`, and the same days of the month before. Null when the month
+ * starts before `coveredFrom` (the oldest daily total fetched); `last` is null when only the
+ * previous month is out of reach, so a partial sum never poses as a comparison.
+ */
+export function monthToDate(daily: Point[], day: number, coveredFrom: number): { month: number; last: number | null } | null {
+  const first = new Date(day); first.setDate(1); first.setHours(0, 0, 0, 0);
+  const monthStart = first.getTime();
+  if (monthStart < coveredFrom) return null;
+  const prev = new Date(first); prev.setMonth(prev.getMonth() - 1);
+  const prevStart = prev.getTime();
+  let span = 0;
+  while (addDays(monthStart, span) < day) span++;
+  const prevEnd = addDays(prevStart, span);
+  const sum = (a: number, b: number) => daily.filter(p => { const s = startOfDay(p.start); return s >= a && s <= b; }).reduce((t, p) => t + p.change, 0);
+  return { month: sum(monthStart, day), last: prevStart < coveredFrom ? null : sum(prevStart, prevEnd) };
+}
