@@ -34,3 +34,98 @@ export function withoutHidden<T extends { entity: string }>(items: T[], c?: Cust
   const hidden = new Set(c?.hidden_entities ?? []);
   return hidden.size ? items.filter(i => !hidden.has(i.entity)) : items;
 }
+
+export type Edit =
+  | { kind: 'roomOrder'; order: string[] }
+  | { kind: 'overviewOrder'; order: CardKey[] }
+  | { kind: 'roomName'; id: string; name?: string }
+  | { kind: 'roomIcon'; id: string; icon?: string }
+  | { kind: 'hide'; list: 'rooms' | 'overview' | 'entities'; id: string; hidden: boolean }
+  | { kind: 'place'; card: Exclude<CardKey, 'weather' | 'rooms' | 'media' | 'lights'>; room?: string };
+
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function prune(v: any): any {
+  if (Array.isArray(v)) return v;
+  if (!isObj(v)) return v;
+  const out: Record<string, any> = {};
+  for (const [k, x] of Object.entries(v)) {
+    const p = prune(x);
+    if (!(Array.isArray(p) ? p.length === 0 : isObj(p) && Object.keys(p).length === 0)) out[k] = p;
+  }
+  return out;
+}
+
+function setOrClear(map: Record<string, string> | undefined, id: string, value?: string): Record<string, string> {
+  const m = { ...(map ?? {}) };
+  if (value) m[id] = value; else delete m[id];
+  return m;
+}
+
+function toggle<T>(list: T[] | undefined, id: T, on: boolean): T[] {
+  const l = list ?? [];
+  return on ? (l.includes(id) ? l : [...l, id]) : l.filter(x => x !== id);
+}
+
+// Returns a new card config with the edits applied. Touches only `customise` and `placement`; never mutates `card`.
+export function applyEdits(card: Record<string, any>, edits: Edit[]): Record<string, any> {
+  const c: CustomiseConfig = structuredClone(card.customise ?? {});
+  const placement: Record<string, string> = { ...(card.placement ?? {}) };
+  for (const e of edits) {
+    if (e.kind === 'roomOrder') c.rooms = { ...c.rooms, order: [...e.order] };
+    else if (e.kind === 'overviewOrder') c.overview = { ...c.overview, order: [...e.order] };
+    else if (e.kind === 'roomName') c.rooms = { ...c.rooms, names: setOrClear(c.rooms?.names, e.id, e.name) };
+    else if (e.kind === 'roomIcon') c.rooms = { ...c.rooms, icons: setOrClear(c.rooms?.icons, e.id, e.icon) };
+    else if (e.kind === 'hide') {
+      if (e.list === 'rooms') c.rooms = { ...c.rooms, hidden: toggle(c.rooms?.hidden, e.id, e.hidden) };
+      else if (e.list === 'overview') c.overview = { ...c.overview, hidden: toggle(c.overview?.hidden, e.id as CardKey, e.hidden) };
+      else c.hidden_entities = toggle(c.hidden_entities, e.id, e.hidden);
+    } else if (e.room) placement[e.card] = e.room;
+    else delete placement[e.card];
+  }
+  const out: Record<string, any> = { ...card, customise: prune(c), placement: prune(placement) };
+  if (!Object.keys(out.customise).length) delete out.customise;
+  if (!Object.keys(out.placement).length) delete out.placement;
+  return out;
+}
+
+export type CardPath = (string | number)[];
+
+export function findCards(dashboard: any, type = 'custom:flatwhite-home-card'): CardPath[] {
+  const found: CardPath[] = [];
+  const walk = (node: any, path: CardPath) => {
+    if (Array.isArray(node)) return node.forEach((n, i) => walk(n, [...path, i]));
+    if (!isObj(node)) return;
+    if (node.type === type) found.push(path);
+    for (const key of ['views', 'sections', 'cards', 'card']) if (key in node) walk(node[key], [...path, key]);
+  };
+  walk(dashboard, []);
+  return found;
+}
+
+export function replaceAt(dashboard: any, path: CardPath, card: any): any {
+  if (!path.length) return card;
+  const [head, ...rest] = path;
+  const copy: any = Array.isArray(dashboard) ? [...dashboard] : { ...dashboard };
+  copy[head] = replaceAt(dashboard[head], rest, card);
+  return copy;
+}
+
+const YAML_RESERVED = /^(true|false|yes|no|on|off|null|~|y|n)$/i;
+function yamlScalar(s: string): string {
+  const plain = s !== '' && !YAML_RESERVED.test(s) && !/^[\s\-?:,\[\]{}#&*!|>'"%@`]/.test(s) && !/(: |:$| #)/.test(s) && !/\s$/.test(s) && !/^[-+]?(\d|\.\d)/.test(s);
+  return plain ? s : JSON.stringify(s);
+}
+
+function yamlLines(v: any, indent: string): string[] {
+  if (Array.isArray(v)) return v.map(x => `${indent}- ${yamlScalar(String(x))}`);
+  return Object.entries(v).flatMap(([k, x]) =>
+    isObj(x) || Array.isArray(x) ? [`${indent}${k}:`, ...yamlLines(x, indent + '  ')] : [`${indent}${k}: ${yamlScalar(String(x))}`]);
+}
+
+// The `customise:` and `placement:` blocks as YAML text, for pasting into the card's YAML.
+export function customiseYaml(card: Record<string, any>): string {
+  const lines: string[] = [];
+  for (const key of ['customise', 'placement']) if (card[key] !== undefined) lines.push(`${key}:`, ...yamlLines(card[key], '  '));
+  return lines.join('\n') + (lines.length ? '\n' : '');
+}
