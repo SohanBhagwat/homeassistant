@@ -1,0 +1,36 @@
+# Builds flatwhite-home.js and attaches it to the release, which is the file HACS installs.
+# Either publish a release on GitHub (tag like v1.2.0), or push a tag and the release is made for you.
+name: Release
+
+on:
+  release:
+    types: [published]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - run: bun run check
+      - run: bun run build
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/flatwhite-home.js --clobber
+          else
+            gh release create "$TAG" dist/flatwhite-home.js --title "Flatwhite ${TAG#v}" --generate-notes
+          fi

@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=b9814a&label=release" alt="Latest release"></a>
+  <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-custom-41BDF5?style=for-the-badge" alt="HACS custom repository"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-dashboard-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant dashboard">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=6b5b4e" alt="MIT license"></a>
 </p>
@@ -58,25 +59,33 @@
 - Controls answer the moment you touch them, and sliders drive the device while you drag.
 - Light and dark mode, three backdrops, and a room bar whose pill springs between rooms (in Chrome and Edge it bends what's behind it like real glass).
 - Follows Reduce motion, Reduce transparency and Increase contrast. Missing entities hide their card; missing photos fall back to icons.
+- **Works with no setup**: rooms, lights, speakers and appliances come from your Home Assistant areas and integrations.
 
 ## Install
 
-1. Build the bundle (needs [Bun](https://bun.sh)):
+### With HACS (recommended)
 
-   ```bash
-   bun install
-   bun run build
+[![Open your Home Assistant instance and open Flatwhite inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin)
+
+1. Click the button above, or in HACS open **⋮ → Custom repositories**, add `https://github.com/flatwhiteflow/flatwhite-ha` with type **Dashboard**, and search for Flatwhite.
+2. Click **Download**. HACS adds the dashboard resource for you.
+3. Create a new dashboard (**Settings → Dashboards → Add dashboard → New dashboard from scratch**), open it, choose **⋮ → Edit dashboard → ⋮ → Raw configuration editor**, and paste:
+
+   ```yaml
+   views:
+     - title: Home
+       type: panel
+       cards:
+         - type: custom:flatwhite-home-card
    ```
 
-   Or download `flatwhite-home.js` from the latest [release](../../releases).
+That's it: Flatwhite builds itself from your Home Assistant (see [What it finds on its own](#what-it-finds-on-its-own)). Updates then arrive through HACS like any other card.
 
-2. Copy `dist/flatwhite-home.js` to your Home Assistant config folder at `www/flatwhite-home/flatwhite-home.js`.
+### By hand
 
-3. Add it as a dashboard resource (**Settings → Dashboards → ⋮ → Resources**):
-   - URL: `/local/flatwhite-home/flatwhite-home.js`
-   - Type: JavaScript module
-
-4. Create a dashboard with a single **panel** view containing the card. See [`dashboard.example.yaml`](dashboard.example.yaml) for a full example.
+1. Download `flatwhite-home.js` from the latest [release](../../releases/latest) and copy it to `config/www/flatwhite-home/flatwhite-home.js`.
+2. Add it as a dashboard resource (**Settings → Dashboards → ⋮ → Resources**): URL `/local/flatwhite-home/flatwhite-home.js`, type **JavaScript module**. After replacing the file later, add `?v=2` (then `?v=3`…) to that URL so phones and tablets fetch the new one.
+3. Create the dashboard as in step 3 above.
 
 ## Your own photos
 
@@ -101,15 +110,40 @@ and the cards pick them up. Transparent PNG or WebP cut-outs look best. Any file
 
 To keep the photos somewhere else, set `photos: /local/your/folder` on the card.
 
+## What it finds on its own
+
+With no options at all, Flatwhite reads your Home Assistant setup:
+
+| What | Where it comes from |
+| --- | --- |
+| Rooms | Your **areas** (in floor order when you use floors). Only areas with something to show get a page. |
+| Lights | Every light that has an area, named without the room ("Living room Sofa lamp" becomes "Sofa lamp"). Hidden lights and light groups are skipped. |
+| Listening and TV | Media players that have an area. One that reports itself as a TV gets the TV card. |
+| Weather | Your forecast (`weather.forecast_home`, or the first weather entity). |
+| Coffee | The La Marzocco integration's main switch. |
+| Car | Tesla Fleet, Teslemetry or Tessie (any `sensor.…_battery_range`). |
+| Robot vacuum | Your vacuum. |
+| 3D printer | Bambu Lab (`sensor.…_print_status`). |
+| Dishwasher | Home Connect, when the appliance is a dishwasher. |
+| Network | Ping and Speedtest.net, plus TechnitiumDNS and Tailscale devices when you have them. |
+
+Each appliance also appears on the room page of the area its device is in. So the easiest way to tidy things up is in Home Assistant itself: give devices an area, hide entities you don't want, and rename things there.
+
 ## Configuration
+
+Everything below is optional. Anything you set replaces what Flatwhite would have found for that option, so you can override just the lights and let it find the rest.
 
 ```yaml
 type: custom:flatwhite-home-card
-name: Fabio                     # greeting; defaults to your HA user's first name
+exclude:                        # entities or areas to leave out of what it finds
+  - light.christmas_tree
+  - garage
+# discover: false               # turn finding things off and use only what's written here
+name: Alex                      # greeting; defaults to your HA user's first name
 weather: weather.forecast_home
 coffee:
   entity: switch.my_linea_micra   # the machine's main switch
-rooms:
+rooms:                          # ids are your area ids, so lights it finds land in the right room
   - { id: living_room, name: Living room, icon: mdi:sofa-outline }
   - { id: kitchen, name: Kitchen, icon: mdi:countertop-outline }
 lights:

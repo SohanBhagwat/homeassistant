@@ -1,5 +1,6 @@
-# A complete Flatwhite dashboard. Create a new dashboard, open its raw configuration
-# editor, and paste this in (then swap in your own entity ids).
+# A fully written-out Flatwhite dashboard. You don't need any of this to start:
+# `type: custom:flatwhite-home-card` on its own finds your rooms, lights and appliances.
+# Use this as a reference for overriding what it finds (swap in your own entity ids).
 title: Home
 views:
   - title: Home
