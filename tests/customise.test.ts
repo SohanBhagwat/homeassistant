@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { CARD_KEYS, applyEdits, customiseRooms, customiseYaml, findCards, overviewHidden, overviewOrder, replaceAt, withoutHidden, type Room } from '../src/customise';
+import { readFileSync } from 'node:fs';
+import { CARD_KEYS, applyEdits, customiseRooms, customiseYaml, findCards, isDefaultOverviewOrder, overviewHidden, overviewOrder, replaceAt, withoutHidden, type CardKey, type Room } from '../src/customise';
 
 const room = (id: string): Room => ({ id, name: id.toUpperCase(), icon: 'mdi:home' });
 const abc = [room('a'), room('b'), room('c')];
@@ -44,6 +45,43 @@ describe('overviewOrder', () => {
   test('no customise = CARD_KEYS order', () => {
     const o = overviewOrder();
     CARD_KEYS.forEach((k, i) => expect(o[k]).toBe(i));
+  });
+});
+
+describe('default overview order', () => {
+  test('is the order the overview always had: lights then network, vacuum then printer', () => {
+    expect(CARD_KEYS).toEqual(['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'network', 'dishwasher', 'tesla', 'vacuum', 'printer', 'energy']);
+  });
+  test("matches home.css's `.bento > … { order }` rules, ties broken by the order home.ts appends the cards", () => {
+    const css = readFileSync(new URL('../src/home.css', import.meta.url), 'utf8');
+    const selector: Record<CardKey, string> = {
+      weather: 'flatwhite-weather-card', rooms: '.rooms-card', coffee: 'flatwhite-coffee-card', media: '.media-card', lights: '.lights-section', tv: 'flatwhite-tv-card',
+      dishwasher: 'flatwhite-dishwasher-card', tesla: 'flatwhite-tesla-card', vacuum: 'flatwhite-vacuum-card', printer: 'flatwhite-printer-card', network: 'flatwhite-network-card', energy: 'flatwhite-energy-card',
+    };
+    const appended: CardKey[] = ['weather', 'rooms', 'coffee', 'media', 'lights', 'tv', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'];
+    const rank = (k: CardKey) => {
+      const m = css.match(new RegExp(`(?:^|[\\s}])\\.bento > ${selector[k].replace('.', '\\.')} \\{ order: (\\d+)`, 'm'));
+      expect(m).not.toBeNull();
+      return Number(m![1]);
+    };
+    const css_order = [...appended].sort((a, b) => rank(a) - rank(b) || appended.indexOf(a) - appended.indexOf(b));
+    expect(CARD_KEYS).toEqual(css_order);
+  });
+});
+
+describe('isDefaultOverviewOrder', () => {
+  test('no customise, no order or an empty one is the default', () => {
+    expect(isDefaultOverviewOrder()).toBe(true);
+    expect(isDefaultOverviewOrder({ overview: { hidden: ['tv'] } })).toBe(true);
+    expect(isDefaultOverviewOrder({ overview: { order: [] } })).toBe(true);
+  });
+  test('an order that comes out the same as the default is the default', () => {
+    expect(isDefaultOverviewOrder({ overview: { order: [...CARD_KEYS] } })).toBe(true);
+    expect(isDefaultOverviewOrder({ overview: { order: ['weather', 'rooms'] } })).toBe(true);
+  });
+  test('any other order is not', () => {
+    expect(isDefaultOverviewOrder({ overview: { order: ['energy'] } })).toBe(false);
+    expect(isDefaultOverviewOrder({ overview: { order: ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'dishwasher', 'network'] } })).toBe(false);
   });
 });
 
@@ -131,6 +169,23 @@ describe('findCards and replaceAt', () => {
   });
   test('finds the card inside sections, stacks and conditionals', () => {
     expect(findCards(dash())).toEqual([['views', 0, 'cards', 0], ['views', 1, 'sections', 0, 'cards', 0, 'cards', 1], ['views', 2, 'cards', 0, 'card']]);
+  });
+  test('finds a card under any key, so a second Flatwhite card anywhere counts', () => {
+    const d = {
+      views: [
+        { cards: [{ type: T }] },
+        { cards: [{ type: 'custom:state-switch', states: { day: { type: T } } }] },
+        { cards: [{ type: 'custom:tabbed-card', tabs: [{ card: { type: T } }] }] },
+        { cards: [{ type: 'custom:popup', content: { type: 'vertical-stack', cards: [{ type: T }] } }] },
+      ],
+    };
+    expect(findCards(d)).toEqual([
+      ['views', 0, 'cards', 0],
+      ['views', 1, 'cards', 0, 'states', 'day'],
+      ['views', 2, 'cards', 0, 'tabs', 0, 'card'],
+      ['views', 3, 'cards', 0, 'content', 'cards', 0],
+    ]);
+    for (const path of findCards(d)) expect(replaceAt(d, path, { type: T, name: 'x' })).not.toEqual(d);
   });
   test('replaceAt changes only the target', () => {
     const d = dash();

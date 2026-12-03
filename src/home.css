@@ -112,8 +112,10 @@ h1 { font-size: 40px; font-weight: 700; letter-spacing: -.035em; line-height: 1.
 .weather-description { grid-column: 1 / -1; color: var(--muted); font-size: 12px; margin-top: 2px; white-space: nowrap; }
 
 /* ---------- Bento ---------- */
-.bento { grid-auto-flow: dense; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
 .bento > * { grid-column: span 4; min-width: 0; }
+/* With a saved order (or while customising), later cards fill gaps the reordering leaves. */
+.bento[data-ordered] { grid-auto-flow: dense; }
 .bento > .lights-section, .bento > .glances, .bento > .empty-room { grid-column: 1 / -1; }
 flatwhite-coffee-card, .media-card { min-height: 380px; }
 /* Overview composition: weather wide beside the rooms; listening, coffee and TV; lights; dishwasher, car, vacuum. */

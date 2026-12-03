@@ -91,6 +91,13 @@ describe('saveCustomise', () => {
     expect(calls.some(c => c.type === 'lovelace/config/save')).toBe(false);
   });
 
+  test('several: a second Flatwhite card under a key Flatwhite does not know (state-switch states)', async () => {
+    const { hass, calls } = fakeHass({ config: dashboard(card, { type: 'custom:state-switch', states: { night: card } }), dashboards: [{ url_path: 'home-dash', mode: 'storage' }] });
+    const result = await saveCustomise(hass, edits, { pathname: '/home-dash', card });
+    expect(result).toEqual({ ok: false, reason: 'several', yaml: customiseYaml(applyEdits(card, edits)) });
+    expect(calls.some(c => c.type === 'lovelace/config/save')).toBe(false);
+  });
+
   test('error: callWS rejects', async () => {
     const { hass } = fakeHass({ config: dashboard(card), save: async () => { throw { code: 'unauthorized', message: 'Unauthorized' }; } });
     expect(await saveCustomise(hass, edits, { pathname: '/lovelace' })).toEqual({ ok: false, reason: 'error', message: 'Unauthorized' });
@@ -256,6 +263,12 @@ describe('orderEdit', () => {
     const e = [orderEdit('roomOrder', ['kitchen', 'living_room', 'bedroom'], natural), orderEdit('roomOrder', [...natural], natural)];
     expect(e[1]).toEqual({ kind: 'roomOrder', order: [] });
     expect(applyEdits(base, e)).toEqual(base);
+  });
+  test('the overview put back in the order it always had leaves no customise behind', () => {
+    const base = { type: HOME };
+    const natural = ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'network', 'dishwasher', 'tesla', 'vacuum', 'printer', 'energy'] as const;
+    expect(orderEdit('overviewOrder', [...natural], CARD_KEYS)).toEqual({ kind: 'overviewOrder', order: [] });
+    expect(applyEdits({ ...base, customise: { overview: { order: ['energy'] } } }, [orderEdit('overviewOrder', [...natural], CARD_KEYS)])).toEqual(base);
   });
   test('the overview put back in its default order leaves no customise behind', () => {
     const base = { type: HOME };

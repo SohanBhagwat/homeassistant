@@ -1,6 +1,11 @@
 // Applies the user's `customise` settings (from the in-card Customise mode) to the resolved config. Pure.
 export type CardKey = 'weather' | 'rooms' | 'media' | 'coffee' | 'tv' | 'lights' | 'dishwasher' | 'tesla' | 'vacuum' | 'printer' | 'network' | 'energy';
-export const CARD_KEYS: CardKey[] = ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'];
+/**
+ * The overview's default order: exactly what home.css's `.bento > … { order }` rules give (network shares 6 with
+ * the lights and the printer 9 with the vacuum; ties go by the order home.ts appends them). With no saved order the
+ * CSS lays the overview out; this list only numbers the cards once an order is saved or while customising.
+ */
+export const CARD_KEYS: CardKey[] = ['weather', 'rooms', 'media', 'coffee', 'tv', 'lights', 'network', 'dishwasher', 'tesla', 'vacuum', 'printer', 'energy'];
 /** The cards `placement:` can put on a room page. */
 export type ApplianceKey = Exclude<CardKey, 'weather' | 'rooms' | 'media' | 'lights'>;
 export const APPLIANCE_KEYS: ApplianceKey[] = ['coffee', 'tv', 'dishwasher', 'tesla', 'vacuum', 'printer', 'network', 'energy'];
@@ -27,6 +32,12 @@ export function overviewOrder(c?: CustomiseConfig): Record<CardKey, number> {
   const listed = (c?.overview?.order ?? []).filter((k, i, a) => CARD_KEYS.includes(k) && a.indexOf(k) === i);
   const seq = [...listed, ...CARD_KEYS.filter(k => !listed.includes(k))];
   return Object.fromEntries(seq.map((k, i) => [k, i])) as Record<CardKey, number>;
+}
+
+/** True when `c`'s saved overview order (if any) comes out as the default, so the CSS's own layout applies. */
+export function isDefaultOverviewOrder(c?: CustomiseConfig): boolean {
+  const o = overviewOrder(c);
+  return CARD_KEYS.every((k, i) => o[k] === i);
 }
 
 export function overviewHidden(c?: CustomiseConfig): Set<CardKey> {
@@ -99,8 +110,10 @@ export function findCards(dashboard: any, type = 'custom:flatwhite-home-card'): 
   const walk = (node: any, path: CardPath) => {
     if (Array.isArray(node)) return node.forEach((n, i) => walk(n, [...path, i]));
     if (!isObj(node)) return;
-    if (node.type === type) found.push(path);
-    for (const key of ['views', 'sections', 'cards', 'card']) if (key in node) walk(node[key], [...path, key]);
+    if (node.type === type) return void found.push(path);
+    // Every key, not just views / sections / cards / card: wrappers keep cards anywhere (state-switch `states`,
+    // tabbed-card `tabs[].card`, popups' `content`), and a card missed here would let Done save into the wrong one.
+    for (const [key, value] of Object.entries(node)) walk(value, [...path, key]);
   };
   walk(dashboard, []);
   return found;
