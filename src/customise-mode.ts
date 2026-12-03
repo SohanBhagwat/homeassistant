@@ -77,13 +77,26 @@ export interface CustomiseView { session: CustomiseSession; cancel(): void; done
 export function customiseChrome(page: HTMLElement, main: HTMLElement, view: CustomiseView) {
   page.dataset.customising = '';
   page.querySelector('.rail')?.setAttribute(CHROME_ATTR, '');
+  freezeDevices(page);
   blockDeviceTaps(page);
   main.prepend(customiseBar(view));
   // Room editing (Task 5) and overview card editing (Task 6) attach their chrome here.
   if (view.session.fallback) page.append(fallbackSheet(view.session.fallback, view.dismissFallback));
 }
 
-/** Stops taps meant for devices: lights, speakers, cards, room navigation. Edit chrome is left alone. */
+/**
+ * Every element that can act on a device, made `inert`: no mouse, touch, keyboard or focus reaches it,
+ * including controls inside sub-card shadow roots (which capturing listeners can't see, e.g. non-composed
+ * `change`). Applied per element, not to `main`, so chrome added beside them stays usable: Task 5's room
+ * controls go in the dock (the dock itself isn't inert, only its room buttons); Task 6's card controls must be
+ * siblings of a card, not inside it (an inert card makes all its descendants inert).
+ */
+export const DEVICE_CONTENT = 'main > .page-header, main > .activities, main > .service-error, .bento > *, .dock > .nav-item';
+function freezeDevices(page: HTMLElement) {
+  for (const node of page.querySelectorAll<HTMLElement>(DEVICE_CONTENT)) node.inert = true;
+}
+
+/** Backstop for whatever isn't inert (backdrop, gaps in the dock): swallows taps outside edit chrome. */
 function blockDeviceTaps(page: HTMLElement) {
   const stop = (e: Event) => {
     if (e.composedPath().some(n => n instanceof Element && n.hasAttribute(CHROME_ATTR))) return;
