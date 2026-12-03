@@ -1,4 +1,4 @@
-import { el, icon, moreInfo, type Hass } from './types';
+import { el, icon, moreInfo, setAttr, setChildren, setStyleProp, setText, type Hass } from './types';
 import { addDays, anchorDay, bandOf, comparePct, monthToDate, startOfDay, summarize, VIEW_DAYS, windowFor, WindowCache, type Band, type Point, type View } from './energy-range';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
@@ -238,21 +238,23 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!err) return false;
     n.card.toggleAttribute('data-none', true);
     this.loading(false);
-    const retry = el('button', 'retry', 'Try again') as HTMLButtonElement;
-    retry.type = 'button';
-    retry.addEventListener('click', () => { n.empty.textContent = 'Reading the meter…'; void this.loadWindow(from, to); });
-    n.empty.replaceChildren(`Couldn't read the meter: ${err} `, retry);
+    setChildren(n.empty, `error ${from}-${to} ${err}`, () => {
+      const retry = el('button', 'retry', 'Try again') as HTMLButtonElement;
+      retry.type = 'button';
+      retry.addEventListener('click', () => { setText(n.empty, 'Reading the meter…'); void this.loadWindow(from, to); });
+      return [`Couldn't read the meter: ${err} `, retry];
+    });
     (n.prev as HTMLButtonElement).disabled = false;
     return true;
   }
 
   private update() {
     if (!this.nodes.card) return;
-    this.nodes.name.textContent = this.config.name || 'Electricity';
+    setText(this.nodes.name, this.config.name || 'Electricity');
     const p = this.config.power ? this.data?.states[this.config.power] : undefined;
     const watts = p ? Number(p.state) * (/^kW$/i.test(p.attributes.unit_of_measurement || '') ? 1000 : 1) : NaN;
     this.nodes.live.hidden = !Number.isFinite(watts);
-    if (Number.isFinite(watts)) this.nodes.liveValue.textContent = watts >= 1000 ? `${(watts / 1000).toFixed(watts >= 10000 ? 0 : 1)} kW now` : `${Math.round(watts)} W now`;
+    if (Number.isFinite(watts)) setText(this.nodes.liveValue, watts >= 1000 ? `${(watts / 1000).toFixed(watts >= 10000 ? 0 : 1)} kW now` : `${Math.round(watts)} W now`);
     if (this.data && Date.now() - this.fetchedAt > REFRESH_MS) void this.refresh();
     else this.render();
   }
@@ -279,10 +281,10 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     for (const b of Array.from(bars.children) as HTMLElement[]) {
       const on = this.selected !== undefined && Number(b.dataset.t ?? b.dataset.day) === this.selected;
       b.classList.toggle('selected', on);
-      b.setAttribute('aria-pressed', String(on));
+      setAttr(b, 'aria-pressed', String(on));
       if (on) text = b.getAttribute('aria-label') || '';
     }
-    n.readout.textContent = text || (bars === n.rangeBars ? 'Tap a day for details; tap again to see its hours' : 'Tap an hour for details');
+    setText(n.readout, text || (bars === n.rangeBars ? 'Tap a day for details; tap again to see its hours' : 'Tap an hour for details'));
     n.readout.classList.toggle('hint', !text);
   }
 
@@ -303,7 +305,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const n = this.nodes, card = n.card;
     const count = VIEW_DAYS[this.view];
     const last = range.shown.days[count - 1];
-    n.when.textContent = `${this.offset === 0 ? `Last ${count} days · ` : ''}${this.span(range.shown.from, last)}`;
+    setText(n.when, `${this.offset === 0 ? `Last ${count} days · ` : ''}${this.span(range.shown.from, last)}`);
     n.compare.hidden = n.cost.hidden = n.bands.hidden = n.month.hidden = true;
     const cached = this.cached(range.from, range.to);
     if (!cached) {
@@ -311,15 +313,15 @@ export class FlatwhiteEnergyCard extends HTMLElement {
       void this.loadWindow(range.from, range.to);
       this.loading(true, this.heldHeight);
       (n.prev as HTMLButtonElement).disabled = false;
-      n.empty.textContent = 'Reading the meter…';
+      setText(n.empty, 'Reading the meter…');
       return;
     }
     this.loading(false);
     const sum = summarize(cached.hourly, range.shown.days, h => this.band(h));
     (n.prev as HTMLButtonElement).disabled = !sum.daysWithData;
     card.toggleAttribute('data-none', !sum.daysWithData);
-    n.empty.textContent = sum.daysWithData ? '' : 'No readings for this period.';
-    n.kwh.textContent = fmt(sum.total);
+    setText(n.empty, sum.daysWithData ? '' : 'No readings for this period.');
+    setText(n.kwh, fmt(sum.total));
     if (!sum.daysWithData) return;
     const locale = this.locale();
     const anchor = range.shown.days[count - 1];
@@ -330,13 +332,13 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     n.compare.hidden = pct === null;
     if (pct !== null) {
       const what = `the previous ${count} days`;
-      n.compare.textContent = Math.abs(pct) < 5 ? `About the same as ${what}` : `${Math.abs(pct)}% ${pct < 0 ? 'below' : 'above'} ${what}`;
+      setText(n.compare, Math.abs(pct) < 5 ? `About the same as ${what}` : `${Math.abs(pct)}% ${pct < 0 ? 'below' : 'above'} ${what}`);
       n.compare.dataset.trend = Math.abs(pct) < 5 ? 'same' : pct < 0 ? 'down' : 'up';
     }
     const inWindow = new Set(range.shown.days);
     const cost = cached.cost.filter(p => inWindow.has(startOfDay(p.start))).reduce((t, p) => t + p.change, 0);
     n.cost.hidden = !this.config.cost || !cost;
-    if (!n.cost.hidden) n.cost.textContent = this.money(cost);
+    if (!n.cost.hidden) setText(n.cost, this.money(cost));
     this.renderBands(sum.bands, sum.total, fmt);
 
     // The bars.
@@ -344,35 +346,47 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const weekday = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
     const dayNum = new Intl.DateTimeFormat(locale, { day: 'numeric' });
     const long = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
-    n.rangeBars.style.setProperty('--n', String(count));
-    n.rangeLabels.style.setProperty('--n', String(count));
+    setStyleProp(n.rangeBars, '--n', String(count));
+    setStyleProp(n.rangeLabels, '--n', String(count));
     for (const g of [n.rangeBars, n.rangeLabels]) g.classList.toggle('dense', count > 7);
-    n.rangeBars.replaceChildren(...sum.days.map(d => {
+    // The bars stay; only their heights, segments and labels change. A new set only when the count does.
+    if (n.rangeBars.children.length !== count) n.rangeBars.replaceChildren(...sum.days.map(() => {
       const b = el('button', 'range-day') as HTMLButtonElement;
       b.type = 'button';
-      b.dataset.day = String(d.day);
-      const split = this.config.bands === false || !d.total ? '' : ` · night ${fmt(d.bands.night)} · day ${fmt(d.bands.day)} · peak ${fmt(d.bands.peak)}`;
-      const text = `${long.format(d.day)} · ${d.hasData ? `${fmt(d.total)} kWh${split}` : 'no reading'}`;
-      b.title = text;
-      b.setAttribute('aria-label', text);
-      if (!d.hasData) { b.classList.add('empty-slot'); return b; }
       const stack = el('span', 'stack');
-      stack.style.setProperty('--h', `${Math.max(3, (d.total / top) * 100)}%`);
-      for (const band of ['night', 'day', 'peak'] as Band[]) {
-        if (!d.bands[band]) continue;
-        const seg = el('span', `seg ${band}`);
-        seg.style.flexGrow = String(d.bands[band]);
-        stack.append(seg);
-      }
-      b.append(stack);
-      if (d.day === sum.peakDay) { b.classList.add('peak-day'); const tag = el('span', 'peak-tag', fmt(d.total)); tag.style.setProperty('--h', stack.style.getPropertyValue('--h')); b.append(tag); }
+      for (const band of ['night', 'day', 'peak'] as Band[]) stack.append(el('span', `seg ${band}`));
+      b.append(stack, el('span', 'peak-tag'));
       return b;
     }));
-    n.avg.style.setProperty('--h', `${(sum.average / top) * 100}%`);
-    n.avg.title = `Average ${fmt(sum.average)} kWh a day`;
-    n.avg.dataset.label = `avg ${fmt(sum.average)}`;
+    sum.days.forEach((d, i) => {
+      const b = n.rangeBars.children[i] as HTMLElement;
+      const [stack, tag] = Array.from(b.children) as HTMLElement[];
+      setAttr(b, 'data-day', String(d.day));
+      const split = this.config.bands === false || !d.total ? '' : ` · night ${fmt(d.bands.night)} · day ${fmt(d.bands.day)} · peak ${fmt(d.bands.peak)}`;
+      const text = `${long.format(d.day)} · ${d.hasData ? `${fmt(d.total)} kWh${split}` : 'no reading'}`;
+      setAttr(b, 'title', text);
+      setAttr(b, 'aria-label', text);
+      const peak = d.hasData && d.day === sum.peakDay;
+      b.classList.toggle('empty-slot', !d.hasData);
+      b.classList.toggle('peak-day', peak);
+      stack.toggleAttribute('hidden', !d.hasData);
+      tag.toggleAttribute('hidden', !peak);
+      if (!d.hasData) return;
+      const h = `${Math.max(3, (d.total / top) * 100)}%`;
+      setStyleProp(stack, '--h', h);
+      (['night', 'day', 'peak'] as Band[]).forEach((band, k) => {
+        const seg = stack.children[k] as HTMLElement;
+        seg.toggleAttribute('hidden', !d.bands[band]);
+        if (d.bands[band]) setStyleProp(seg, 'flex-grow', String(d.bands[band]));
+      });
+      if (peak) { setText(tag, fmt(d.total)); setStyleProp(tag, '--h', h); }
+    });
+    setStyleProp(n.avg, '--h', `${(sum.average / top) * 100}%`);
+    setAttr(n.avg, 'title', `Average ${fmt(sum.average)} kWh a day`);
+    setAttr(n.avg, 'data-label', `avg ${fmt(sum.average)}`);
     this.showSelection(n.range, n.rangeBars);
-    n.rangeLabels.replaceChildren(...sum.days.map((d, i) => el('span', '', count === 7 ? weekday.format(d.day) : (count - 1 - i) % 5 === 0 ? dayNum.format(d.day) : '')));
+    const labels = sum.days.map((d, i) => count === 7 ? weekday.format(d.day) : (count - 1 - i) % 5 === 0 ? dayNum.format(d.day) : '');
+    setChildren(n.rangeLabels, JSON.stringify(labels), () => labels.map(t => el('span', '', t)));
   }
 
   /** Night / Day / Peak chips; with a share of the total for a week or month. */
@@ -380,12 +394,19 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const n = this.nodes;
     n.bands.hidden = this.config.bands === false || !total;
     if (n.bands.hidden) return;
-    n.bands.replaceChildren(...(['night', 'day', 'peak'] as Band[]).map(b => {
+    const share = this.view !== 'day';
+    const names = ['night', 'day', 'peak'] as Band[];
+    setChildren(n.bands, share ? 'with share' : 'plain', () => names.map(b => {
       const chip = el('span', `band ${b}`);
-      chip.append(el('span', 'swatch'), el('span', 'band-name', b === 'night' ? 'Night' : b === 'day' ? 'Day' : 'Peak'), el('span', 'band-value', fmt(bands[b])));
-      if (this.view !== 'day') chip.append(el('span', 'band-share', `${Math.round((bands[b] / total) * 100)}%`));
+      chip.append(el('span', 'swatch'), el('span', 'band-name', b === 'night' ? 'Night' : b === 'day' ? 'Day' : 'Peak'), el('span', 'band-value'));
+      if (share) chip.append(el('span', 'band-share'));
       return chip;
     }));
+    names.forEach((b, i) => {
+      const chip = n.bands.children[i];
+      setText(chip.querySelector('.band-value')!, fmt(bands[b]));
+      if (share) setText(chip.querySelector('.band-share')!, `${Math.round((bands[b] / total) * 100)}%`);
+    });
   }
 
   /**
@@ -407,14 +428,13 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const card = n.card;
     card.toggleAttribute('data-empty', !anchor);
     if (!anchor) {
-      n.when.textContent = this.fetching || !this.fetchedAt ? 'Reading the meter…' : '';
-      n.empty.textContent = this.failed || (this.fetching || !this.fetchedAt ? '' : 'No readings yet. Meters that report through ESB Networks arrive a day or two late, so check back tomorrow.');
+      setText(n.when, this.fetching || !this.fetchedAt ? 'Reading the meter…' : '');
+      setText(n.empty, this.failed || (this.fetching || !this.fetchedAt ? '' : 'No readings yet. Meters that report through ESB Networks arrive a day or two late, so check back tomorrow.'));
       return;
     }
-    n.empty.textContent = '';
     const locale = this.locale();
     const fmt = (v: number, digits = 1) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    for (const b of Array.from(n.views.children) as HTMLElement[]) b.setAttribute('aria-pressed', String(b.dataset.view === this.view));
+    for (const b of Array.from(n.views.children) as HTMLElement[]) setAttr(b, 'aria-pressed', String(b.dataset.view === this.view));
     (n.next as HTMLButtonElement).disabled = this.offset === 0;
     card.dataset.view = this.view;
     const range = this.shownRange(anchor.day);
@@ -435,46 +455,49 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     (n.prev as HTMLButtonElement).disabled = none;
     card.toggleAttribute('data-none', none);
     this.loading(waiting, this.heldHeight);
-    n.empty.textContent = none ? 'No readings for this day.' : waiting ? 'Reading the meter…' : '';
+    setText(n.empty, none ? 'No readings for this day.' : waiting ? 'Reading the meter…' : '');
     const today = startOfDay(Date.now());
     const label = day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' }).format(day);
-    n.when.textContent = this.offset > 0 ? label : `${label}${complete ? '' : ' so far'} · ${day >= addDays(today, -1) ? 'latest reading' : 'latest from the meter'}`;
+    setText(n.when, this.offset > 0 ? label : `${label}${complete ? '' : ' so far'} · ${day >= addDays(today, -1) ? 'latest reading' : 'latest from the meter'}`);
 
     const dayTotal = hours.length ? hours.reduce((s, h) => s + h.change, 0) : this.daily.find(d => startOfDay(d.start) === day)?.change ?? 0;
-    n.kwh.textContent = fmt(dayTotal);
+    setText(n.kwh, fmt(dayTotal));
     const before = this.daily.filter(d => { const s = startOfDay(d.start); return s < day && s >= day - 28 * DAY && d.change > 0; }).map(d => d.change);
     const usual = median(before);
     n.compare.hidden = !complete || before.length < 5 || !usual;
     if (!n.compare.hidden) {
       const pct = Math.round((dayTotal / usual - 1) * 100);
-      n.compare.textContent = Math.abs(pct) < 5 ? `About your usual ${fmt(usual)} kWh` : `${Math.abs(pct)}% ${pct < 0 ? 'below' : 'above'} your usual ${fmt(usual)} kWh`;
+      setText(n.compare, Math.abs(pct) < 5 ? `About your usual ${fmt(usual)} kWh` : `${Math.abs(pct)}% ${pct < 0 ? 'below' : 'above'} your usual ${fmt(usual)} kWh`);
       n.compare.dataset.trend = Math.abs(pct) < 5 ? 'same' : pct < 0 ? 'down' : 'up';
     }
     const cost = this.costDaily.find(d => startOfDay(d.start) === day)?.change;
     n.cost.hidden = cost === undefined || !cost;
-    if (!n.cost.hidden) n.cost.textContent = this.money(cost!);
+    if (!n.cost.hidden) setText(n.cost, this.money(cost!));
 
     // Hours, coloured by rate.
     const perHour = new Array(24).fill(NaN) as number[];
     for (const h of hours) { const k = new Date(h.start).getHours(); perHour[k] = (perHour[k] || 0) + h.change; }
     const peakHour = Math.max(0.0001, ...perHour.filter(v => !Number.isNaN(v)));
     const sums: Record<Band, number> = { night: 0, day: 0, peak: 0 };
-    n.hourBars.replaceChildren(...perHour.map((v, hour) => {
-      const band = this.band(hour);
-      const t = new Date(day).setHours(hour);
+    // The 24 bars are built once; after that only their heights, colours and labels change.
+    if (n.hourBars.children.length !== perHour.length) n.hourBars.replaceChildren(...perHour.map(() => {
       const col = el('button', 'hour') as HTMLButtonElement;
       col.type = 'button';
-      col.dataset.t = String(t);
-      const bar = el('span', `bar ${band}`);
-      if (Number.isNaN(v)) bar.classList.add('missing'); else sums[band] += v;
-      bar.style.setProperty('--h', `${Number.isNaN(v) ? 0 : Math.max(3, (v / peakHour) * 100)}%`);
-      const text = `${String(hour).padStart(2, '0')}:00 · ${Number.isNaN(v) ? 'no reading' : fmt(v, 2) + ' kWh'}`;
-      col.title = text;
-      col.setAttribute('aria-label', text);
-      col.append(bar);
+      col.append(el('span', 'bar'));
       return col;
     }));
-    n.hourBars.setAttribute('aria-label', `Busiest hour ${String(perHour.indexOf(peakHour)).padStart(2, '0')}:00`);
+    perHour.forEach((v, hour) => {
+      const band = this.band(hour);
+      const col = n.hourBars.children[hour] as HTMLElement, bar = col.firstElementChild as HTMLElement;
+      setAttr(col, 'data-t', String(new Date(day).setHours(hour)));
+      setAttr(bar, 'class', `bar ${band}${Number.isNaN(v) ? ' missing' : ''}`);
+      if (!Number.isNaN(v)) sums[band] += v;
+      setStyleProp(bar, '--h', `${Number.isNaN(v) ? 0 : Math.max(3, (v / peakHour) * 100)}%`);
+      const text = `${String(hour).padStart(2, '0')}:00 · ${Number.isNaN(v) ? 'no reading' : fmt(v, 2) + ' kWh'}`;
+      setAttr(col, 'title', text);
+      setAttr(col, 'aria-label', text);
+    });
+    setAttr(n.hourBars, 'aria-label', `Busiest hour ${String(perHour.indexOf(peakHour)).padStart(2, '0')}:00`);
     this.renderBands(sums, hours.length ? dayTotal : 0, fmt);
     this.showSelection(n.hours, n.hourBars);
 
@@ -485,7 +508,9 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!mtd) return;
     const { month, last } = mtd;
     const name = new Intl.DateTimeFormat(locale, { month: 'long' }).format(day);
-    n.month.replaceChildren(el('span', 'month-name', name), el('span', 'month-value', `${fmt(month, 0)} kWh`));
-    if (last) { const pct = Math.round((month / last - 1) * 100); n.month.append(el('span', 'month-compare', Math.abs(pct) < 3 ? 'same as last month' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'} than last month`)); }
+    const pct = last ? Math.round((month / last - 1) * 100) : 0;
+    const vs = last ? (Math.abs(pct) < 3 ? 'same as last month' : `${Math.abs(pct)}% ${pct < 0 ? 'less' : 'more'} than last month`) : '';
+    const value = `${fmt(month, 0)} kWh`;
+    setChildren(n.month, JSON.stringify([name, value, vs]), () => [el('span', 'month-name', name), el('span', 'month-value', value), ...(vs ? [el('span', 'month-compare', vs)] : [])]);
   }
 }

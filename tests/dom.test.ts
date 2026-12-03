@@ -1,9 +1,11 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 // A minimal DOM for this file only; src modules are imported after it exists.
 GlobalRegistrator.register({ url: 'http://localhost/' });
 afterAll(() => GlobalRegistrator.unregister());
+// Cards clear their timers when they leave the page.
+afterEach(() => document.body.replaceChildren());
 const { setAttr, setChildren, setStyleProp, setText } = await import('../src/types');
 
 /** The node additions, removals and text changes `act` causes under `root`. */
@@ -82,5 +84,95 @@ describe('setAttr / setStyleProp', () => {
     mo.disconnect();
     expect(d.getAttribute('aria-label')).toBe('x');
     expect(d.style.getPropertyValue('--h')).toBe('10%');
+  });
+});
+
+/** Lets pending fetches (resolved promises) and the renders after them run. */
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)); };
+/** A copy of `hass` as Home Assistant sends one: a new object with the same states. */
+const again = <T extends object>(hass: T): T => ({ ...hass, states: { ...(hass as any).states } });
+/** The very same nodes, in order (toEqual would walk the whole DOM). */
+const same = (now: ArrayLike<Node>, before: Node[]) => now.length === before.length && before.every((b, i) => now[i] === b);
+const tags = new Map<CustomElementConstructor, string>();
+/** A new card of `cls`, defined under a test tag the first time. */
+function mount<T extends HTMLElement>(cls: CustomElementConstructor): T {
+  if (!tags.has(cls)) { tags.set(cls, `fw-test-${tags.size + 1}`); customElements.define(tags.get(cls)!, cls); }
+  return document.createElement(tags.get(cls)!) as T;
+}
+
+describe('Electricity card: an identical update changes no DOM node', async () => {
+  const { FlatwhiteEnergyCard } = await import('../src/energy');
+  const HOUR = 3600000;
+  /** Long-term statistics: every hour has a reading, so every day and week has data. */
+  const stats = (msg: any) => {
+    const from = Date.parse(msg.start_time), to = Math.min(Date.parse(msg.end_time), Date.now());
+    const step = msg.period === 'hour' ? HOUR : 24 * HOUR;
+    const pts = [];
+    for (let t = from; t < to; t += step) { const h = new Date(t).getHours(); pts.push({ start: t, change: msg.period === 'hour' ? 0.2 + (h % 5) * 0.1 + ((t / HOUR) % 7) * 0.01 : 12 + ((t / step) % 4) }); }
+    return { [msg.statistic_ids[0]]: pts };
+  };
+  const makeHass = (watts = '850') => ({
+    states: { 'sensor.power': { entity_id: 'sensor.power', state: watts, attributes: { unit_of_measurement: 'W' } } },
+    locale: { language: 'en-IE' }, config: { currency: 'EUR' },
+    callService: async () => undefined,
+    callWS: async (msg: any) => stats(msg),
+  });
+  const setup = async () => {
+    const card = mount<any>(FlatwhiteEnergyCard);
+    card.setConfig({ statistic: 'sensor.energy', cost: 'sensor.cost', power: 'sensor.power' });
+    document.body.append(card);
+    const hass = makeHass();
+    card.hass = hass;
+    await settle();
+    return { card, hass, root: card.shadowRoot as ShadowRoot };
+  };
+  const click = (root: ShadowRoot, sel: string) => (root.querySelector(sel) as HTMLElement).click();
+
+  test('day view', async () => {
+    const { card, hass, root } = await setup();
+    expect(root.querySelectorAll('.hour').length).toBe(24);
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('week and month views, and an earlier day', async () => {
+    const { card, hass, root } = await setup();
+    for (const sel of ['[data-view=week]', '[data-view=month]', '[data-view=day]']) {
+      click(root, sel);
+      await settle();
+      expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+    }
+    click(root, '.prev');
+    await settle();
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('with a bar selected', async () => {
+    const { card, hass, root } = await setup();
+    click(root, '.hour:nth-child(10)');
+    expect(root.querySelector('.readout')?.textContent).toContain('09:00');
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('the graph updates in place: paging keeps the same bar elements', async () => {
+    const { card, root } = await setup();
+    const bars = Array.from(root.querySelectorAll('.hour'));
+    click(root, '.prev');
+    await settle();
+    expect(same(root.querySelectorAll('.hour'), bars)).toBe(true);
+    click(root, '[data-view=week]');
+    await settle();
+    const days = Array.from(root.querySelectorAll('.range-day'));
+    expect(days.length).toBe(7);
+    click(root, '.prev');
+    await settle();
+    expect(same(root.querySelectorAll('.range-day'), days)).toBe(true);
+  });
+  test('a new power reading changes only the live reading', async () => {
+    const { card, root } = await setup();
+    const live = root.querySelector('.live-value')!;
+    const mo = new MutationObserver(() => {});
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+    card.hass = makeHass('1200');
+    const targets = new Set(mo.takeRecords().map(r => r.target));
+    mo.disconnect();
+    expect(live.textContent).toBe('1.2 kW now');
+    expect(targets.size === 1 && targets.has(live)).toBe(true);
   });
 });
