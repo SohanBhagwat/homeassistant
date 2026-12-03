@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { shouldRestoreScroll, type ScrollJump } from '../src/scroll-guard';
 
-/** The iPhone case: at rest near the bottom, a tap 0.6 s ago, a Home Assistant update 0.2 s ago, then 860 px up. */
-const jump: ScrollJump = { delta: -860, msSinceInput: 600, msSinceUpdate: 200, msSinceScroll: 5000, msSinceRestore: Infinity, intended: false, touching: false, dragging: false };
+/** The iPhone case: at rest near the bottom, a tap 0.6 s ago, a DOM change from a Home Assistant update 0.2 s ago, then 860 px up. */
+const jump: ScrollJump = { delta: -860, msSinceInput: 600, msSinceTap: 600, msSinceUpdate: 200, msSinceScroll: 5000, msSinceRestore: Infinity, intended: false, touching: false, dragging: false };
 
 describe('shouldRestoreScroll', () => {
   test('restores the jump seen on the iPhone', () => {
@@ -21,6 +21,14 @@ describe('shouldRestoreScroll', () => {
   });
   test('never while a finger is on the screen, however long ago it landed', () => {
     expect(shouldRestoreScroll({ ...jump, touching: true, msSinceInput: 5000 })).toBe(false);
+  });
+  test('only 150–2000 ms after a tap (every jump seen came 0.4–1.3 s after one)', () => {
+    expect(shouldRestoreScroll({ ...jump, msSinceTap: 150 })).toBe(false);
+    expect(shouldRestoreScroll({ ...jump, msSinceTap: 151 })).toBe(true);
+    expect(shouldRestoreScroll({ ...jump, msSinceTap: 2000 })).toBe(true);
+    expect(shouldRestoreScroll({ ...jump, msSinceTap: 2001 })).toBe(false);
+    // VoiceOver, find-in-page, scroll restoration: no tap at all.
+    expect(shouldRestoreScroll({ ...jump, msSinceTap: Infinity })).toBe(false);
   });
   test('only within 1500 ms of a Flatwhite update', () => {
     expect(shouldRestoreScroll({ ...jump, msSinceUpdate: 1500 })).toBe(true);

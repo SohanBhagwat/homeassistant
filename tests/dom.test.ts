@@ -260,6 +260,29 @@ describe('Home card: an identical update changes no DOM node', async () => {
     expect(root.querySelector('.light-tile, [class*=light]')).not.toBeNull();
     expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
   });
+  test('the scroll net counts only updates that change a card (home or its sub-cards)', async () => {
+    const { card, hass, root } = await setup();
+    const guard = card.scrollGuard;
+    guard.lastUpdate = -Infinity;
+    // happy-dom reports a null old value for a same-value attribute write (browsers report the
+    // value), so the guard learns each attribute's value on the first update; prime it once.
+    card.hass = again(hass);
+    await settle();
+    guard.lastUpdate = -Infinity;
+    card.hass = again(hass);
+    await settle();
+    expect(guard.lastUpdate).toBe(-Infinity);
+    card.hass = makeHass('off');
+    await settle();
+    expect(guard.lastUpdate).toBeGreaterThan(-Infinity);
+    // A change inside a sub-card's own shadow root counts too.
+    guard.lastUpdate = -Infinity;
+    const sub = (card as any).weatherCard?.shadowRoot as ShadowRoot | undefined;
+    expect(sub).toBeTruthy();
+    sub!.append(document.createElement('i'));
+    await settle();
+    expect(guard.lastUpdate).toBeGreaterThan(-Infinity);
+  });
   test('a light turning off changes its texts, not the page', async () => {
     const { card, root } = await setup();
     const rows = Array.from(root.querySelectorAll('.room-row, article'));
@@ -271,24 +294,35 @@ describe('Home card: an identical update changes no DOM node', async () => {
 describe('ScrollGuard on a page', async () => {
   const { ScrollGuard } = await import('../src/scroll-guard');
   const frame = () => new Promise(r => requestAnimationFrame(() => r(undefined)));
+  const microtask = () => new Promise(r => setTimeout(r, 0));
   const page = () => document.scrollingElement as HTMLElement;
-  /** A guard on a fake clock, with the page at rest at 6768 px. */
+  /** A guard on a fake clock watching a card's shadow root, with the page at rest at 6768 px. */
   const setup = (dragging = false) => {
     let t = 10000;
     const guard = new ScrollGuard(() => dragging, () => t);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = 'Ready';
+    root.append(label);
+    guard.watch([root]);
     page().scrollTop = 6768;
     guard.start();
     const scroll = (top: number, after = 0) => { t += after; page().scrollTop = top; document.dispatchEvent(new Event('scroll')); };
     const at = (after: number) => { t += after; };
-    return { guard, scroll, at };
+    const tap = () => { document.dispatchEvent(new Event('touchstart')); document.dispatchEvent(new Event('touchend')); };
+    /** A card changes what it shows; the observer notes it on its microtask. */
+    const change = async (text: string) => { label.textContent = text; await microtask(); };
+    return { guard, scroll, at, tap, change, label };
   };
   afterEach(() => { page().scrollTop = 0; });
 
-  test('puts back an 860 px jump right after an update', async () => {
-    const { guard, scroll, at } = setup();
-    document.dispatchEvent(new Event('touchstart'));
-    document.dispatchEvent(new Event('touchend'));
-    at(400); guard.updated();
+  test('puts back an 860 px jump 0.6 s after a tap, right after a DOM change', async () => {
+    const { guard, scroll, at, tap, change } = setup();
+    tap();
+    at(400); await change('Running');
     scroll(5908, 200);
     await frame();
     expect(page().scrollTop).toBe(6768);
@@ -299,12 +333,49 @@ describe('ScrollGuard on a page', async () => {
     expect(page().scrollTop).toBe(5000);
     guard.stop();
   });
+  test('an update that changed nothing does not count', async () => {
+    const { guard, scroll, at, tap, label } = setup();
+    tap();
+    at(400);
+    // Same-value writes still queue mutation records; they must not count as a change.
+    label.setAttribute('class', 'label');
+    await microtask();
+    at(50);
+    label.setAttribute('class', 'label');
+    label.hidden = false;
+    await microtask();
+    scroll(5908, 200);
+    await frame();
+    expect(page().scrollTop).toBe(5908);
+    guard.stop();
+  });
+  test('a real attribute change (hidden) counts', async () => {
+    const { guard, scroll, at, tap, label } = setup();
+    tap();
+    at(400); label.hidden = true; await microtask();
+    scroll(5908, 200);
+    await frame();
+    expect(page().scrollTop).toBe(6768);
+    guard.stop();
+  });
+  test('no tap, or a tap too long ago: left alone', async () => {
+    for (const tapAgo of [Infinity, 2500]) {
+      const { guard, scroll, at, tap, change } = setup();
+      if (tapAgo !== Infinity) { tap(); at(tapAgo - 200); }
+      await change(`x${tapAgo}`);
+      scroll(5908, 200);
+      await frame();
+      expect(page().scrollTop).toBe(5908);
+      guard.stop();
+    }
+  });
   test("leaves the user's scrolls, Flatwhite's own and drags alone", async () => {
-    for (const kind of ['finger', 'intended', 'drag', 'stopped']) {
-      const { guard, scroll, at } = setup(kind === 'drag');
+    for (const kind of ['finger', 'own', 'drag', 'stopped']) {
+      const { guard, scroll, at, tap, change } = setup(kind === 'drag');
+      tap();
       if (kind === 'finger') document.dispatchEvent(new Event('touchstart'));
-      at(400); guard.updated();
-      if (kind === 'intended') guard.intend(() => {});
+      at(400); await change(kind);
+      if (kind === 'own') guard.ownScroll(() => {});
       if (kind === 'stopped') guard.stop();
       scroll(5908, 200);
       await frame();
@@ -313,12 +384,14 @@ describe('ScrollGuard on a page', async () => {
       guard.stop();
     }
   });
-  test('no update recently: left alone', async () => {
-    const { guard, scroll } = setup();
+  test('stop() cancels a restore still waiting for its frame', async () => {
+    const { guard, scroll, at, tap, change } = setup();
+    tap();
+    at(400); await change('Running');
     scroll(5908, 200);
+    guard.stop();
     await frame();
     expect(page().scrollTop).toBe(5908);
-    guard.stop();
   });
 });
 
