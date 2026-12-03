@@ -46,24 +46,39 @@ export function hasPhoto(url: string) {
   return probe;
 }
 
+/** The width / height of a photo that loaded here before, if any. */
+export function knownRatio(url: string): number | undefined {
+  const r = knownRatios()[url];
+  return r > 0 ? r : undefined;
+}
+
+/**
+ * Reserves a photo's box before it loads: shown at once with its remembered shape, which its
+ * own takes over (inline style removed) once it has loaded.
+ */
+export function reserveBox(img: HTMLImageElement, ratio: number) {
+  img.style.aspectRatio = String(ratio);
+  img.addEventListener('load', () => { img.style.removeProperty('aspect-ratio'); if (!img.getAttribute('style')) img.removeAttribute('style'); }, { once: true });
+}
+
 /**
  * Point an <img> at a photo; show it only once it loads.
  * `fallback` (optional) is shown instead while the photo is missing.
- * `reserve`: once the photo's shape is known (from an earlier load), the fallback takes the photo's
- * box while it loads, so the card doesn't change height when the photo appears.
+ * A photo that loaded here before is shown straight away in its remembered box, so its
+ * arrival can't change the card's height (the first load ever still can).
  */
-export function bindPhoto(img: HTMLImageElement, url: string, fallback?: HTMLElement, { reserve = false } = {}) {
+export function bindPhoto(img: HTMLImageElement, url: string, fallback?: HTMLElement) {
   if (img.dataset.photo === url) return;
   img.dataset.photo = url;
-  img.hidden = true;
-  if (fallback) fallback.hidden = false;
-  const ratio = knownRatios()[url];
-  if (reserve && fallback && ratio) { fallback.style.height = 'auto'; fallback.style.aspectRatio = String(ratio); }
+  const ratio = knownRatio(url);
+  img.hidden = !ratio;
+  if (fallback) fallback.hidden = !!ratio;
+  if (ratio) { reserveBox(img, ratio); img.src = url; }
   void hasPhoto(url).then((ok) => {
     if (img.dataset.photo !== url) return;
     img.hidden = !ok;
     if (fallback) fallback.hidden = ok;
-    if (!ok && fallback) { fallback.style.height = ''; fallback.style.aspectRatio = ''; }
-    if (ok) img.src = url;
+    if (!ok) { img.style.removeProperty('aspect-ratio'); img.removeAttribute('src'); }
+    else if (img.getAttribute('src') !== url) img.src = url;
   });
 }

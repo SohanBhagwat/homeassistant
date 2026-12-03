@@ -1,7 +1,7 @@
 import { el, icon, connected, emitError, fillRanges, setChildren, setText, syncRange, throttle, type Hass, type Entity } from './types';
 import css from './tv.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
-import { photo as photoUrl, hasPhoto } from './photos';
+import { photo as photoUrl, hasPhoto, knownRatio, reserveBox } from './photos';
 
 /** Where the screen sits inside tv.webp, in % of the photo. Set `screen` to match your own photo. */
 export const DEFAULT_SCREEN = { left: 0.833, top: 1.689, width: 98.333, height: 90.203 };
@@ -91,17 +91,21 @@ export class FlatwhiteTvCard extends HTMLElement {
     photo.hidden = true;
     const screen = el('div', 'screen');
     const url = photoUrl('tv.webp');
-    void hasPhoto(url).then((ok) => {
-      if (!ok) return;
+    const showPhoto = (on: boolean) => {
       const box = this.config.screen ?? DEFAULT_SCREEN;
-      photo.src = url;
-      photo.hidden = false;
-      frame.classList.remove('drawn');
-      screen.style.left = `${box.left}%`;
-      screen.style.top = `${box.top}%`;
-      screen.style.width = `${box.width}%`;
-      screen.style.height = `${box.height}%`;
-    });
+      if (on && photo.getAttribute('src') !== url) photo.src = url;
+      if (!on) photo.removeAttribute('src');
+      photo.hidden = !on;
+      frame.classList.toggle('drawn', !on);
+      screen.style.left = on ? `${box.left}%` : '';
+      screen.style.top = on ? `${box.top}%` : '';
+      screen.style.width = on ? `${box.width}%` : '';
+      screen.style.height = on ? `${box.height}%` : '';
+    };
+    // Seen before: lay the photo out at once in its remembered shape, so it can't change the card's height.
+    const ratio = knownRatio(url);
+    if (ratio) { reserveBox(photo, ratio); showPhoto(true); }
+    void hasPhoto(url).then((ok) => { if (ok || ratio) showPhoto(ok); });
     const art = el('img', 'art');
     art.alt = '';
     art.decoding = 'async';

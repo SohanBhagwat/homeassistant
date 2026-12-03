@@ -469,14 +469,42 @@ describe('Appliance cards: an identical update changes no DOM node', async () =>
 
 describe('bindPhoto', async () => {
   const { bindPhoto } = await import('../src/photos');
-  test("reserve: the fallback takes a known photo's box while it loads", () => {
-    localStorage.setItem('flatwhite-photo-ratios', JSON.stringify({ '/p/car.webp': 2.5 }));
+  const remember = (ratios: Record<string, number>) => localStorage.setItem('flatwhite-photo-ratios', JSON.stringify(ratios));
+  test("a photo seen before takes its box at once, so loading it can't change the card's height", () => {
+    remember({ '/p/car.webp': 2.5 });
     const img = document.createElement('img'), fallback = document.createElement('span');
-    bindPhoto(img, '/p/car.webp', fallback, { reserve: true });
-    expect(fallback.style.aspectRatio).toMatch(/^2.5( \/ 1)?$/);
-    expect(fallback.style.height).toBe('auto');
-    const other = document.createElement('span');
-    bindPhoto(document.createElement('img'), '/p/car.webp', other);
-    expect(other.style.aspectRatio).toBe('');
+    bindPhoto(img, '/p/car.webp', fallback);
+    expect(img.hidden).toBe(false);
+    expect(img.getAttribute('src')).toBe('/p/car.webp');
+    expect(img.style.aspectRatio).toMatch(/^2.5( \/ 1)?$/);
+    expect(fallback.hidden).toBe(true);
+    // Once it has loaded its own shape takes over: no inline leftovers anywhere.
+    img.dispatchEvent(new Event('load'));
+    expect(img.style.aspectRatio).toBe('');
+    expect(fallback.getAttribute('style')).toBeNull();
+  });
+  test('a photo never seen: hidden behind the fallback until it loads, as before', () => {
+    remember({});
+    const img = document.createElement('img'), fallback = document.createElement('span');
+    bindPhoto(img, '/p/new.webp', fallback);
+    expect(img.hidden).toBe(true);
+    expect(img.getAttribute('src')).toBeNull();
+    expect(fallback.hidden).toBe(false);
+    expect(img.style.aspectRatio).toBe('');
+  });
+});
+
+describe('TV photo', async () => {
+  const { FlatwhiteTvCard } = await import('../src/tv');
+  test('seen before: the photo frame is laid out at once instead of the drawn panel', () => {
+    localStorage.setItem('flatwhite-photo-ratios', JSON.stringify({ '/local/flatwhite-home/photos/tv.webp': 1.6 }));
+    const card = mount<any>(FlatwhiteTvCard);
+    card.setConfig({ entity: 'media_player.tv' });
+    document.body.append(card);
+    const root = card.shadowRoot as ShadowRoot;
+    const photo = root.querySelector('.photo') as HTMLImageElement;
+    expect(photo.hidden).toBe(false);
+    expect(root.querySelector('.frame')!.classList.contains('drawn')).toBe(false);
+    expect(photo.style.aspectRatio).toMatch(/^1.6( \/ 1)?$/);
   });
 });

@@ -121,7 +121,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const stage = el('div', 'stage');
     this.nodes.car = el('div', 'car');
     const photo = el('img');
-    bindPhoto(photo, photoUrl('car.webp'), this.nodes.carFallback = el('span', 'car-fallback'), { reserve: true });
+    bindPhoto(photo, photoUrl('car.webp'), this.nodes.carFallback = el('span', 'car-fallback'));
     this.nodes.carFallback.append(icon('mdi:car-electric-outline'));
     photo.alt = '';
     photo.decoding = 'async';
