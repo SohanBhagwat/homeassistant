@@ -1,5 +1,5 @@
 import { el, icon, moreInfo, type Hass } from './types';
-import { addDays, anchorDay, bandOf, startOfDay, summarize, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
+import { addDays, anchorDay, bandOf, comparePct, startOfDay, summarize, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -143,8 +143,18 @@ export class FlatwhiteEnergyCard extends HTMLElement {
 
     this.nodes.hours = hours;
 
+    // Week or Month: one bar per day, stacked by rate, with the average and the peak day.
+    const range = el('section', 'range');
+    range.setAttribute('aria-label', 'Day by day');
+    const plot = el('div', 'plot');
+    this.nodes.rangeBars = el('div', 'range-bars');
+    this.nodes.avg = el('div', 'avg');
+    plot.append(this.nodes.rangeBars, this.nodes.avg);
+    this.nodes.rangeLabels = el('div', 'range-labels');
+    range.append(plot, this.nodes.rangeLabels);
+
     this.nodes.empty = el('p', 'empty');
-    card.append(head, controls, summary, hours, this.nodes.empty);
+    card.append(head, controls, summary, hours, range, this.nodes.empty);
     this.root.replaceChildren(style, card);
     this.applyAppearance();
   }
@@ -249,6 +259,70 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     card.toggleAttribute('data-none', !sum.daysWithData);
     n.empty.textContent = sum.daysWithData ? '' : 'No readings for this period.';
     n.kwh.textContent = fmt(sum.total);
+    if (!sum.daysWithData) return;
+    const locale = this.locale();
+    const anchor = range.shown.days[count - 1];
+    const before = summarize(cached.hourly, windowFor(this.view, addDays(anchor, -count), 0).days, h => this.band(h));
+
+    // How it compares with the period before, by daily average so gaps don't skew it.
+    const pct = comparePct(sum, before);
+    n.compare.hidden = pct === null;
+    if (pct !== null) {
+      const what = `the previous ${count} days`;
+      n.compare.textContent = Math.abs(pct) < 5 ? `About the same as ${what}` : `${Math.abs(pct)}% ${pct < 0 ? 'below' : 'above'} ${what}`;
+      n.compare.dataset.trend = Math.abs(pct) < 5 ? 'same' : pct < 0 ? 'down' : 'up';
+    }
+    const inWindow = new Set(range.shown.days);
+    const cost = cached.cost.filter(p => inWindow.has(startOfDay(p.start))).reduce((t, p) => t + p.change, 0);
+    n.cost.hidden = !this.config.cost || !cost;
+    if (!n.cost.hidden) n.cost.textContent = this.money(cost);
+    this.renderBands(sum.bands, sum.total, fmt);
+
+    // The bars.
+    const top = Math.max(0.0001, ...sum.days.map(d => d.total));
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
+    const dayNum = new Intl.DateTimeFormat(locale, { day: 'numeric' });
+    const long = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
+    n.rangeBars.style.setProperty('--n', String(count));
+    n.rangeLabels.style.setProperty('--n', String(count));
+    for (const g of [n.rangeBars, n.rangeLabels]) g.classList.toggle('dense', count > 7);
+    n.rangeBars.replaceChildren(...sum.days.map(d => {
+      const b = el('button', 'range-day') as HTMLButtonElement;
+      b.type = 'button';
+      b.dataset.day = String(d.day);
+      const text = `${long.format(d.day)} · ${d.hasData ? `${fmt(d.total)} kWh` : 'no reading'}`;
+      b.title = text;
+      b.setAttribute('aria-label', text);
+      if (!d.hasData) { b.classList.add('empty-slot'); return b; }
+      const stack = el('span', 'stack');
+      stack.style.setProperty('--h', `${Math.max(3, (d.total / top) * 100)}%`);
+      for (const band of ['night', 'day', 'peak'] as Band[]) {
+        if (!d.bands[band]) continue;
+        const seg = el('span', `seg ${band}`);
+        seg.style.flexGrow = String(d.bands[band]);
+        stack.append(seg);
+      }
+      b.append(stack);
+      if (d.day === sum.peakDay) { b.classList.add('peak-day'); const tag = el('span', 'peak-tag', fmt(d.total)); tag.style.setProperty('--h', stack.style.getPropertyValue('--h')); b.append(tag); }
+      return b;
+    }));
+    n.avg.style.setProperty('--h', `${(sum.average / top) * 100}%`);
+    n.avg.title = `Average ${fmt(sum.average)} kWh a day`;
+    n.avg.dataset.label = `avg ${fmt(sum.average)}`;
+    n.rangeLabels.replaceChildren(...sum.days.map((d, i) => el('span', '', count === 7 ? weekday.format(d.day) : (count - 1 - i) % 5 === 0 ? dayNum.format(d.day) : '')));
+  }
+
+  /** Night / Day / Peak chips; with a share of the total for a week or month. */
+  private renderBands(bands: Record<Band, number>, total: number, fmt: (v: number, digits?: number) => string) {
+    const n = this.nodes;
+    n.bands.hidden = this.config.bands === false || !total;
+    if (n.bands.hidden) return;
+    n.bands.replaceChildren(...(['night', 'day', 'peak'] as Band[]).map(b => {
+      const chip = el('span', `band ${b}`);
+      chip.append(el('span', 'swatch'), el('span', 'band-name', b === 'night' ? 'Night' : b === 'day' ? 'Day' : 'Peak'), el('span', 'band-value', fmt(bands[b])));
+      if (this.view !== 'day') chip.append(el('span', 'band-share', `${Math.round((bands[b] / total) * 100)}%`));
+      return chip;
+    }));
   }
 
   private render() {
@@ -317,12 +391,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
       return bar;
     }));
     n.hourBars.setAttribute('aria-label', `Busiest hour ${String(perHour.indexOf(peakHour)).padStart(2, '0')}:00`);
-    n.bands.hidden = this.config.bands === false || !hours.length;
-    if (!n.bands.hidden) n.bands.replaceChildren(...(['night', 'day', 'peak'] as Band[]).map(b => {
-      const chip = el('span', `band ${b}`);
-      chip.append(el('span', 'swatch'), el('span', 'band-name', b === 'night' ? 'Night' : b === 'day' ? 'Day' : 'Peak'), el('span', 'band-value', `${fmt(sums[b])}`));
-      return chip;
-    }));
+    this.renderBands(sums, hours.length ? dayTotal : 0, fmt);
 
     // Month so far against the same days last month.
     const first = new Date(day); first.setDate(1);

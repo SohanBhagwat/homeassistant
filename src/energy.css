@@ -69,6 +69,25 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .month-value { font-variant-numeric: tabular-nums; }
 .month-compare { color: var(--muted); font-weight: 500; }
 
+/* Day by day (Week and Month) */
+.range { display: grid; gap: 6px; padding: 14px 14px 10px; border-radius: 22px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); min-width: 0; }
+.plot { position: relative; height: 140px; padding-top: 18px; }
+.range-bars, .range-labels { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 1fr)); gap: 3px; }
+.range-bars { height: 100%; align-items: end; }
+.range-bars.dense, .range-labels.dense { gap: 2px; }
+.range-day { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; border-radius: 4px; }
+.stack { height: var(--h); min-height: 3px; display: flex; flex-direction: column-reverse; border-radius: 4px 4px 2px 2px; overflow: hidden; opacity: .9; }
+.seg { flex-basis: 0; min-height: 0; background: var(--day); }
+.seg.night { background: var(--night); } .seg.peak { background: var(--peak); }
+.range-day.empty-slot::after { content: ''; height: 3px; border-radius: 2px; background: var(--track); }
+.range-day.peak-day .stack { opacity: 1; box-shadow: 0 0 0 2px var(--fg); }
+.peak-tag { position: absolute; left: 50%; bottom: calc(var(--h) + 4px); transform: translateX(-50%); font-size: 10.5px; font-weight: 700; color: var(--fg); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.avg { position: absolute; left: 0; right: 0; bottom: var(--h); border-top: 1.5px dashed color-mix(in srgb, var(--fg) 45%, transparent); pointer-events: none; }
+.avg::after { content: attr(data-label); position: absolute; right: 0; bottom: 2px; font-size: 10px; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.range-labels { font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.range-labels span { overflow: visible; white-space: nowrap; }
+.band-share { color: var(--muted); font-weight: 500; }
+
 .empty { margin: 0; font-size: 14px; color: var(--muted); }
 .empty:empty { display: none; }
 .energy[data-empty] > :is(.controls, .summary, .hours, .range) { display: none; }
@@ -81,4 +100,6 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
   .energy > header, .energy > .controls, .energy > .empty { grid-column: 1 / -1; }
   .hours { align-self: stretch; grid-template-rows: 1fr auto; }
   .hour-bars { height: auto; min-height: 120px; }
+  .range { align-self: stretch; grid-template-rows: 1fr auto; }
+  .plot { height: auto; min-height: 140px; }
 }
