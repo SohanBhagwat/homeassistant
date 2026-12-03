@@ -267,3 +267,57 @@ describe('Home card: an identical update changes no DOM node', async () => {
     expect(same(root.querySelectorAll('.room-row, article'), rows)).toBe(true);
   });
 });
+
+describe('ScrollGuard on a page', async () => {
+  const { ScrollGuard } = await import('../src/scroll-guard');
+  const frame = () => new Promise(r => requestAnimationFrame(() => r(undefined)));
+  const page = () => document.scrollingElement as HTMLElement;
+  /** A guard on a fake clock, with the page at rest at 6768 px. */
+  const setup = (dragging = false) => {
+    let t = 10000;
+    const guard = new ScrollGuard(() => dragging, () => t);
+    page().scrollTop = 6768;
+    guard.start();
+    const scroll = (top: number, after = 0) => { t += after; page().scrollTop = top; document.dispatchEvent(new Event('scroll')); };
+    const at = (after: number) => { t += after; };
+    return { guard, scroll, at };
+  };
+  afterEach(() => { page().scrollTop = 0; });
+
+  test('puts back an 860 px jump right after an update', async () => {
+    const { guard, scroll, at } = setup();
+    document.dispatchEvent(new Event('touchstart'));
+    document.dispatchEvent(new Event('touchend'));
+    at(400); guard.updated();
+    scroll(5908, 200);
+    await frame();
+    expect(page().scrollTop).toBe(6768);
+    // The restore's own scroll event, and a second jump straight after, are left alone.
+    scroll(6768, 16);
+    scroll(5000, 300);
+    await frame();
+    expect(page().scrollTop).toBe(5000);
+    guard.stop();
+  });
+  test("leaves the user's scrolls, Flatwhite's own and drags alone", async () => {
+    for (const kind of ['finger', 'intended', 'drag', 'stopped']) {
+      const { guard, scroll, at } = setup(kind === 'drag');
+      if (kind === 'finger') document.dispatchEvent(new Event('touchstart'));
+      at(400); guard.updated();
+      if (kind === 'intended') guard.intend(() => {});
+      if (kind === 'stopped') guard.stop();
+      scroll(5908, 200);
+      await frame();
+      expect(page().scrollTop).toBe(5908);
+      document.dispatchEvent(new Event('touchend'));
+      guard.stop();
+    }
+  });
+  test('no update recently: left alone', async () => {
+    const { guard, scroll } = setup();
+    scroll(5908, 200);
+    await frame();
+    expect(page().scrollTop).toBe(5908);
+    guard.stop();
+  });
+});
