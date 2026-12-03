@@ -52,6 +52,9 @@
 - **Robot vacuum** (Dreame / Mova): live map where you **tap rooms to clean just those**, plus suction, water and route.
 - **3D printer** (Bambu Lab): live camera while printing, progress and layers, temperatures and AMS filament colours.
 
+**Electricity**
+- Your meter's latest day against your usual, the cost, that day hour by hour coloured by night, day and peak rates, the last seven days and the month so far. Works with meters that report a day late (ESB Networks in Ireland) and adds a live kW reading when you have a power sensor.
+
 **Network**
 - Internet status and latency, the last speed test with a **Run test** button, Technitium ad blocking with **Pause 5 min**, and your Tailscale devices.
 
@@ -126,6 +129,7 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | 3D printer | Bambu Lab (`sensor.…_print_status`). |
 | Dishwasher | Home Connect, when the appliance is a dishwasher. |
 | Network | Ping and Speedtest.net, plus TechnitiumDNS and Tailscale devices when you have them. |
+| Electricity | The grid consumption (and its cost) you chose in **Settings → Energy**. |
 
 Each appliance also appears on the room page of the area its device is in. So the easiest way to tidy things up is in Home Assistant itself: give devices an area, hide entities you don't want, and rename things there.
 
@@ -163,6 +167,13 @@ network:
     - { prefix: my_server, name: Server, icon: mdi:server, role: Exit node · DNS }
     - { prefix: my_iphone, name: iPhone, icon: mdi:cellphone }
 dishwasher: sensor.dishwasher_operation_state
+energy:
+  statistic: esb_smart_meter:usage_10000000000   # grid consumption, as in Settings → Energy
+  cost: esb_smart_meter:cost_10000000000         # optional
+  power: sensor.home_power                       # optional live W or kW sensor
+  night: [23, 8]                                 # rate hours; defaults are Ireland's standard smart tariff
+  peak: [17, 19]
+  # bands: false                                 # one colour for every hour
 placement:                     # which room page shows each appliance (all appear on the overview)
   tv: living_room
   coffee: kitchen
@@ -171,6 +182,7 @@ placement:                     # which room page shows each appliance (all appea
   tesla: garage
   printer: studio
   network: hallway
+  energy: hallway              # optional; electricity shows on the overview either way
 daily: https://example.com     # optional: a site serving latest.webp + history.json for the TV screen
 tv_screen: { left: 0.8, top: 1.7, width: 98.3, height: 90.2 }   # % of tv.webp
 photos: /local/flatwhite-home/photos
