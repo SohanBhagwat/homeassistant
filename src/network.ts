@@ -1,3 +1,4 @@
+import { speedtestReading } from './speedtest';
 import { el, icon, moreInfo, type Hass, type Entity } from './types';
 import css from './network.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
@@ -215,8 +216,7 @@ export class FlatwhiteNetworkCard extends HTMLElement {
     let last = 0;
     for (const key of ['download', 'upload', 'ping'] as const) {
       const e = this.s(`sensor.${sp}_${key}`);
-      const v = Number(e?.state);
-      n[`${key}Value`].textContent = Number.isFinite(v) ? (key === 'ping' ? String(Math.round(v)) : v >= 100 ? String(Math.round(v)) : v.toFixed(1)) : '–';
+      n[`${key}Value`].textContent = speedtestReading(key, e?.state);
       const t = new Date(e?.last_changed ?? '').getTime();
       if (Number.isFinite(t)) last = Math.max(last, t);
     }
