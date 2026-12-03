@@ -1,5 +1,5 @@
 import { el, icon, moreInfo, type Hass } from './types';
-import { addDays, anchorDay, bandOf, startOfDay, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
+import { addDays, anchorDay, bandOf, startOfDay, summarize, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -97,6 +97,31 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     glyph.append(icon('mdi:flash-outline'));
     head.append(titles, live, glyph);
 
+    // Which period: Day, Week or Month, and ‹ › to page through them.
+    const controls = el('div', 'controls');
+    const views = el('div', 'views');
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', 'Period');
+    for (const [v, text] of [['day', 'Day'], ['week', 'Week'], ['month', 'Month']] as [View, string][]) {
+      const b = el('button', 'view', text) as HTMLButtonElement;
+      b.type = 'button';
+      b.dataset.view = v;
+      b.addEventListener('click', () => this.setView(v));
+      views.append(b);
+    }
+    const prev = el('button', 'step prev') as HTMLButtonElement;
+    prev.type = 'button';
+    prev.setAttribute('aria-label', 'Earlier');
+    prev.append(icon('mdi:chevron-left'));
+    prev.addEventListener('click', () => this.step(-1));
+    const next = el('button', 'step next') as HTMLButtonElement;
+    next.type = 'button';
+    next.setAttribute('aria-label', 'Later');
+    next.append(icon('mdi:chevron-right'));
+    next.addEventListener('click', () => this.step(1));
+    controls.append(views, el('span', 'spacer'), prev, next);
+    Object.assign(this.nodes, { views, prev, next });
+
     // The day: total, how it compares, cost, and the split by rate.
     const summary = el('section', 'summary');
     const figure = el('div', 'figure');
@@ -105,7 +130,8 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     this.nodes.compare = el('div', 'compare');
     this.nodes.cost = el('div', 'cost');
     this.nodes.bands = el('div', 'bands');
-    summary.append(figure, this.nodes.compare, this.nodes.cost, this.nodes.bands);
+    this.nodes.month = el('div', 'month');
+    summary.append(figure, this.nodes.compare, this.nodes.cost, this.nodes.bands, this.nodes.month);
 
     // That day hour by hour.
     const hours = el('section', 'hours');
@@ -115,15 +141,10 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     for (const t of ['00', '06', '12', '18', '24']) ticks.append(el('span', '', t));
     hours.append(this.nodes.hourBars, ticks);
 
-    // The last seven days and the month so far.
-    const week = el('section', 'week');
-    week.setAttribute('aria-label', 'Last seven days');
-    this.nodes.dayBars = el('div', 'day-bars');
-    this.nodes.month = el('div', 'month');
-    week.append(this.nodes.dayBars, this.nodes.month);
+    this.nodes.hours = hours;
 
     this.nodes.empty = el('p', 'empty');
-    card.append(head, summary, hours, week, this.nodes.empty);
+    card.append(head, controls, summary, hours, this.nodes.empty);
     this.root.replaceChildren(style, card);
     this.applyAppearance();
   }
@@ -197,6 +218,39 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   }
 
 
+  private setView(v: View) { this.view = v; this.offset = 0; this.selected = undefined; this.render(); }
+  /** -1 = earlier, 1 = later. */
+  private step(dir: -1 | 1) { this.offset = Math.max(0, this.offset - dir); this.selected = undefined; this.render(); }
+
+  /** "25 Nov – 1 Dec", or "18–24 Nov" within one month. */
+  private span(from: number, to: number) {
+    const loc = this.locale();
+    const sameMonth = new Date(from).getMonth() === new Date(to).getMonth();
+    const d = new Intl.DateTimeFormat(loc, { day: 'numeric' }), dm = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' });
+    return sameMonth ? `${d.format(from)}–${dm.format(to)}` : `${dm.format(from)} – ${dm.format(to)}`;
+  }
+
+  /** Week or Month: the period's total for now; the chart comes with it. */
+  private renderRange(range: ReturnType<FlatwhiteEnergyCard['shownRange']>, fmt: (v: number, digits?: number) => string) {
+    const n = this.nodes, card = n.card;
+    const count = VIEW_DAYS[this.view];
+    const last = range.shown.days[count - 1];
+    n.when.textContent = `${this.offset === 0 ? `Last ${count} days · ` : ''}${this.span(range.shown.from, last)}`;
+    n.compare.hidden = n.cost.hidden = n.bands.hidden = n.month.hidden = true;
+    const cached = this.cached(range.from, range.to);
+    if (!cached) {
+      void this.loadWindow(range.from, range.to);
+      card.toggleAttribute('data-none', true);
+      n.empty.textContent = 'Reading the meter…';
+      return;
+    }
+    const sum = summarize(cached.hourly, range.shown.days, h => this.band(h));
+    (n.prev as HTMLButtonElement).disabled = !sum.daysWithData;
+    card.toggleAttribute('data-none', !sum.daysWithData);
+    n.empty.textContent = sum.daysWithData ? '' : 'No readings for this period.';
+    n.kwh.textContent = fmt(sum.total);
+  }
+
   private render() {
     const n = this.nodes;
     if (!n.card) return;
@@ -211,7 +265,12 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     n.empty.textContent = '';
     const locale = this.locale();
     const fmt = (v: number, digits = 1) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    for (const b of Array.from(n.views.children) as HTMLElement[]) b.setAttribute('aria-pressed', String(b.dataset.view === this.view));
+    (n.next as HTMLButtonElement).disabled = this.offset === 0;
+    card.dataset.view = this.view;
     const range = this.shownRange(anchor.day);
+    if (this.view !== 'day') { this.renderRange(range, fmt); return; }
+    n.month.hidden = false;
     const day = range.shown.days[range.shown.days.length - 1];
     let hours: Point[];
     if (this.offset === 0) hours = this.hourly.filter(h => startOfDay(h.start) === day);
@@ -221,6 +280,11 @@ export class FlatwhiteEnergyCard extends HTMLElement {
       hours = (cached?.hourly ?? []).filter(h => startOfDay(h.start) === day);
     }
     const complete = this.offset > 0 || anchor.complete;
+    const waiting = this.offset > 0 && !this.cached(range.from, range.to);
+    const none = this.offset > 0 && !waiting && !hours.length;
+    (n.prev as HTMLButtonElement).disabled = none;
+    card.toggleAttribute('data-none', none || waiting);
+    n.empty.textContent = none ? 'No readings for this day.' : waiting ? 'Reading the meter…' : '';
     const today = startOfDay(Date.now());
     const label = day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' }).format(day);
     n.when.textContent = this.offset > 0 ? label : `${label}${complete ? '' : ' so far'} · ${day >= addDays(today, -1) ? 'latest reading' : 'latest from the meter'}`;
@@ -258,20 +322,6 @@ export class FlatwhiteEnergyCard extends HTMLElement {
       const chip = el('span', `band ${b}`);
       chip.append(el('span', 'swatch'), el('span', 'band-name', b === 'night' ? 'Night' : b === 'day' ? 'Day' : 'Peak'), el('span', 'band-value', `${fmt(sums[b])}`));
       return chip;
-    }));
-
-    // Last seven days ending on the latest day.
-    const days = Array.from({ length: 7 }, (_, i) => day - (6 - i) * DAY);
-    const totals = days.map(d => this.daily.find(p => startOfDay(p.start) === d)?.change ?? (d === day ? dayTotal : 0));
-    const top = Math.max(0.0001, ...totals);
-    const short = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
-    n.dayBars.replaceChildren(...days.map((d, i) => {
-      const col = el('span', 'wday' + (d === day ? ' current' : ''));
-      const bar = el('span', 'day-bar');
-      bar.style.setProperty('--h', `${totals[i] ? Math.max(4, (totals[i] / top) * 100) : 0}%`);
-      col.title = `${new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(d)} · ${fmt(totals[i])} kWh`;
-      col.append(bar, el('span', 'day-label', short.format(d)));
-      return col;
     }));
 
     // Month so far against the same days last month.

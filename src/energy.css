@@ -27,6 +27,17 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .live { display: inline-flex; align-items: center; gap: 7px; height: 32px; margin-top: 4px; padding: 0 12px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #30d158; box-shadow: 0 0 0 3px rgba(48, 209, 88, .18); }
 
+/* Day | Week | Month, and paging */
+.controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.views { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.view { height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 650; color: var(--muted); }
+.view[aria-pressed="true"] { color: var(--fg); background: var(--chip, rgba(255, 255, 255, .85)); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.energy.dark .view[aria-pressed="true"] { background: rgba(255, 255, 255, .16); }
+.spacer { flex: 1; }
+.step { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.step:disabled { opacity: .35; cursor: default; }
+.step ha-icon { --mdc-icon-size: 20px; }
+
 /* The day */
 .summary { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .figure { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -53,13 +64,6 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .ticks { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The week and the month */
-.week { display: grid; grid-template-rows: 1fr auto; gap: 12px; min-width: 0; }
-.day-bars { min-height: 110px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
-.wday { display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 6px; min-height: 0; }
-.day-bar { align-self: end; width: 100%; max-width: 22px; height: var(--h); border-radius: 999px; background: color-mix(in srgb, var(--fg) 24%, transparent); }
-.wday.current .day-bar { background: var(--active); box-shadow: 0 6px 16px -8px var(--glow); }
-.day-label { font-size: 11px; font-weight: 650; color: var(--muted); }
-.wday.current .day-label { color: var(--fg); }
 .month { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; font-weight: 600; }
 .month-name { color: var(--muted); }
 .month-value { font-variant-numeric: tabular-nums; }
@@ -67,12 +71,14 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 
 .empty { margin: 0; font-size: 14px; color: var(--muted); }
 .empty:empty { display: none; }
-.energy[data-empty] > :is(.summary, .hours, .week) { display: none; }
+.energy[data-empty] > :is(.controls, .summary, .hours, .range) { display: none; }
+.energy[data-none] > :is(.summary, .hours, .range) { display: none; }
+.energy:not([data-view="day"]) > .hours, .energy[data-view="day"] > .range { display: none; }
 
 /* Wide: the day, its hours and the week side by side. */
 @container (min-width: 760px) {
-  .energy { grid-template-columns: minmax(180px, .8fr) minmax(0, 2fr) minmax(200px, 1fr); column-gap: 22px; }
-  .energy > header, .energy > .empty { grid-column: 1 / -1; }
+  .energy { grid-template-columns: minmax(180px, .8fr) minmax(0, 3fr); column-gap: 22px; }
+  .energy > header, .energy > .controls, .energy > .empty { grid-column: 1 / -1; }
   .hours { align-self: stretch; grid-template-rows: 1fr auto; }
   .hour-bars { height: auto; min-height: 120px; }
 }
