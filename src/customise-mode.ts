@@ -230,7 +230,7 @@ function editCards(main: HTMLElement, view: CustomiseView) {
   }
   if (!covers.length) return;
   main.append(layer);
-  follow(layer, bento, covers);
+  follow(layer, main, covers);
 }
 
 /** Show in room: every room in bar order (hidden ones marked), then Overview only. */
@@ -249,8 +249,12 @@ function roomMenu(card: ApplianceKey, name: string, view: CustomiseView, focus: 
   return field;
 }
 
-/** Keeps each cover laid exactly over its target as the page lays out and resizes; stops once the layer is gone. */
-function follow(layer: HTMLElement, host: HTMLElement, covers: [HTMLElement, HTMLElement][]) {
+/**
+ * Keeps each cover laid exactly over its target; stops once the layer is gone. Targets move when anything in
+ * `main` changes size (the bar's status, the header, "Happening now" re-rendering as states change, the bento
+ * itself, the window), so every child of `main` is watched, the layer included (it spans `main`), plus each target.
+ */
+function follow(layer: HTMLElement, main: HTMLElement, covers: [HTMLElement, HTMLElement][]) {
   const place = () => {
     if (!layer.isConnected) { observer.disconnect(); return; }
     const o = layer.getBoundingClientRect();
@@ -261,7 +265,7 @@ function follow(layer: HTMLElement, host: HTMLElement, covers: [HTMLElement, HTM
     }
   };
   const observer = new ResizeObserver(place);
-  observer.observe(host);
+  for (const child of main.children) observer.observe(child);
   for (const [target] of covers) observer.observe(target);
 }
 
