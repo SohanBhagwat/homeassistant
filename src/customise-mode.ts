@@ -94,7 +94,7 @@ export function customiseChrome(page: HTMLElement, main: HTMLElement, view: Cust
   main.prepend(customiseBar(view));
   editRoomBar(page, view);
   // Overview card editing (Task 6) attaches its chrome here.
-  if (view.session.roomSheet) page.append(roomSheet(page, view, view.session.roomSheet));
+  if (view.session.roomSheet) page.append(roomSheet(page, view, view.session.roomSheet, false));
   if (view.session.fallback) page.append(fallbackSheet(view.session.fallback, view.dismissFallback));
 }
 
@@ -153,12 +153,25 @@ export function dropIndex(from: number, target: number, after: boolean): number 
 }
 
 const DRAG_THRESHOLD = 6;
+const HOLD_MS = 300;
+const HOLD_SLOP = 8;
 const EDGE_ZONE = 48;
 const EDGE_SPEED = 14;
 
 /**
- * Drag to reorder `items` (children of `container`, each with a `data-id`). A press moves nothing until the
- * pointer travels 6 px, so a tap is still a tap; then the item follows the pointer, the item it would land
+ * What a press has become, `distance` px from where it started. Mouse and pen: a drag once it travels 6 px.
+ * Touch: a drag once `held` (pressed 300 ms without moving 8 px); moving 8 px before that is a scroll.
+ */
+export function pressIntent(pointerType: string, distance: number, held: boolean): 'wait' | 'drag' | 'scroll' {
+  if (pointerType !== 'touch') return distance >= DRAG_THRESHOLD ? 'drag' : 'wait';
+  return held ? 'drag' : distance >= HOLD_SLOP ? 'scroll' : 'wait';
+}
+
+/**
+ * Drag to reorder `items` (children of `container`, each with a `data-id`). With a mouse or pen a press moves
+ * nothing until the pointer travels 6 px, so a click is still a click. With touch a swipe scrolls as usual and
+ * a press-and-hold (300 ms) arms the drag: the item gets `.dragging` (style it to lift) and from then on the
+ * page doesn't scroll. While dragging the item follows the pointer, the item it would land
  * beside gets `data-drop="before|after"`, and a horizontally scrolling container scrolls when the pointer is
  * near its edge. On release `onDrop` gets every id in the new order (only if it changed). Presses on
  * `[data-no-drag]` elements, or outside `handle` when given, don't drag. Returns a function that detaches it all.
@@ -169,9 +182,10 @@ export function dragReorder(container: HTMLElement, items: HTMLElement[], onDrop
   for (const item of items) {
     const grip = handle ? item.querySelector<HTMLElement>(handle) : item;
     if (!grip) continue;
-    // The browser must not pan or select text from a press here: the press is a drag.
-    grip.style.touchAction = 'none';
+    // Touch pans and scrolls as usual until a hold arms the drag; no text selection or callout from a press.
+    grip.style.touchAction = 'pan-x pan-y';
     grip.style.userSelect = grip.style.webkitUserSelect = 'none';
+    grip.style.setProperty('-webkit-touch-callout', 'none');
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !e.isPrimary || cancel) return;
       if (e.composedPath().some(n => n instanceof Element && n.hasAttribute('data-no-drag'))) return;
@@ -187,8 +201,9 @@ export function dragReorder(container: HTMLElement, items: HTMLElement[], onDrop
     const startRects = items.map(i => i.getBoundingClientRect());
     // A single row moves only sideways (so the item isn't clipped by a scrolling bar); a grid moves freely.
     const row = startRects.every(r => Math.abs(r.top - startRects[0].top) < 1);
-    let x = start.clientX, y = start.clientY, dragging = false, raf = 0, to = from;
+    let x = start.clientX, y = start.clientY, dragging = false, held = false, raf = 0, to = from;
     let marked: HTMLElement | undefined;
+    const touch = start.pointerType === 'touch';
 
     const place = () => {
       const tx = x - start.clientX + container.scrollLeft - scrollX, ty = row ? 0 : y - start.clientY + container.scrollTop - scrollY;
@@ -210,33 +225,53 @@ export function dragReorder(container: HTMLElement, items: HTMLElement[], onDrop
       container.scrollLeft += Math.sign(depth) * Math.ceil(Math.min(1, Math.abs(depth) / zone) * EDGE_SPEED);
       if (container.scrollLeft !== before) place();
     };
+    const begin = () => {
+      dragging = true;
+      try { item.setPointerCapture(start.pointerId); } catch { /* pointer already gone */ }
+      item.classList.add('dragging');
+      container.classList.add('drag-active');
+      raf = requestAnimationFrame(edgeScroll);
+    };
+    const intent = () => pressIntent(start.pointerType, Math.hypot(x - start.clientX, y - start.clientY), held);
+    // Touch: the hold arms the drag (and lifts the item) before it moves.
+    const hold = touch ? setTimeout(() => { held = true; if (intent() === 'drag') { begin(); navigator.vibrate?.(10); } }, HOLD_MS) : 0;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== start.pointerId) return;
       x = e.clientX; y = e.clientY;
       if (!dragging) {
-        if (Math.hypot(x - start.clientX, y - start.clientY) < DRAG_THRESHOLD) return;
-        dragging = true;
-        try { item.setPointerCapture(start.pointerId); } catch { /* pointer already gone */ }
-        item.classList.add('dragging');
-        container.classList.add('drag-active');
-        raf = requestAnimationFrame(edgeScroll);
+        const next = intent();
+        if (next === 'scroll') { finish(false); return; }
+        if (next === 'wait') return;
+        begin();
       }
       e.preventDefault();
       place();
     };
+    // Once a touch drag is armed, the finger moves the item, not the page (pointer events alone can't stop a pan
+    // that touch-action allows). Also no long-press menu during a press.
+    const noScroll = (e: Event) => { if (dragging) e.preventDefault(); };
+    const noMenu = (e: Event) => e.preventDefault();
+    if (touch) {
+      item.addEventListener('touchmove', noScroll, { passive: false });
+      item.addEventListener('contextmenu', noMenu);
+    }
     const end = (e: PointerEvent) => { if (e.pointerId === start.pointerId) finish(e.type === 'pointerup'); };
     const finish = (drop: boolean) => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', end);
       removeEventListener('pointercancel', end);
       cancelAnimationFrame(raf);
+      clearTimeout(hold);
+      item.removeEventListener('touchmove', noScroll);
+      // The long-press menu can open just after release on some phones.
+      setTimeout(() => item.removeEventListener('contextmenu', noMenu), 300);
       cancel = undefined;
       if (!dragging) return;
       item.classList.remove('dragging');
       container.classList.remove('drag-active');
       item.style.transform = '';
       if (marked) delete marked.dataset.drop;
-      // The release isn't a tap: swallow the click it may produce.
+      // The release isn't a tap (even an armed hold that never moved): swallow the click it may produce.
       const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
       item.addEventListener('click', swallow, { capture: true, once: true });
       setTimeout(() => item.removeEventListener('click', swallow, { capture: true }), 300);
@@ -271,7 +306,8 @@ const roomSelector = (id: string) => `.room-edit[data-id="${CSS.escape(id)}"]`;
 
 /**
  * The room bar while customising: Overview (fixed first) then every room, hidden ones faded. Each room pill
- * opens its sheet on a tap, drags to reorder, and has an eye and (for the keyboard) Move earlier / later.
+ * is its icon, name and an eye: a tap opens its sheet (which also has Move earlier / later, for the keyboard),
+ * a drag reorders (a press-and-hold on touch, so a swipe still scrolls the bar).
  * Replaces the dock's room buttons, which are inert while customising.
  */
 function editRoomBar(page: HTMLElement, view: CustomiseView) {
@@ -280,11 +316,10 @@ function editRoomBar(page: HTMLElement, view: CustomiseView) {
   dock.setAttribute(CHROME_ATTR, '');
   dock.classList.add('editing');
   const hidden = new Set(view.hiddenRooms);
-  const ids = view.rooms.map(r => r.id);
   const overview = el('span', 'room-edit fixed', 'Overview');
   overview.title = 'Overview always comes first';
   dock.append(overview);
-  const pills = view.rooms.map((room, i) => {
+  const pills = view.rooms.map(room => {
     const isHidden = hidden.has(room.id);
     const pill = el('div', 'room-edit');
     pill.dataset.id = room.id;
@@ -294,36 +329,30 @@ function editRoomBar(page: HTMLElement, view: CustomiseView) {
     const open = el('button', 'room-edit-open');
     open.type = 'button';
     open.setAttribute('aria-label', `Edit ${room.name}${isHidden ? ' (hidden)' : ''}`);
-    open.title = 'Edit, or drag to reorder';
+    open.title = 'Edit, or hold and drag to reorder';
     if (room.icon) open.append(icon(room.icon));
     open.append(el('span', '', room.name));
     open.addEventListener('click', () => {
       const draft = { id: room.id, name: room.name, icon: room.icon, hidden: isHidden };
       view.session.roomSheet = draft;
-      page.append(roomSheet(page, view, draft));
+      page.append(roomSheet(page, view, draft, true));
     });
-    const move = (to: number, cls: 'earlier' | 'later') => {
-      // Keep focus on the same button for the next press, or on the other one once the room reaches the end.
-      const again = cls === 'earlier' ? to > 0 : to < ids.length - 1;
-      const focus = `${roomSelector(room.id)} .room-move.${again ? cls : cls === 'earlier' ? 'later' : 'earlier'}`;
-      const b = button(`Move ${room.name} ${cls}`, cls === 'earlier' ? 'mdi:chevron-left' : 'mdi:chevron-right',
-        () => view.edit([{ kind: 'roomOrder', order: moveItem(ids, i, to) }], focus), `room-move ${cls}`);
-      b.disabled = to < 0 || to >= ids.length;
-      b.dataset.noDrag = '';
-      return b;
-    };
     const eye = button(`${isHidden ? 'Show' : 'Hide'} ${room.name}`, isHidden ? 'mdi:eye-off-outline' : 'mdi:eye-outline',
       () => view.edit([{ kind: 'hide', list: 'rooms', id: room.id, hidden: !isHidden }], `${roomSelector(room.id)} .room-eye`), 'room-eye');
     eye.dataset.noDrag = '';
-    pill.append(move(i - 1, 'earlier'), open, move(i + 1, 'later'), eye);
+    pill.append(open, eye);
     return pill;
   });
   dock.append(...pills);
   dragReorder(dock, pills, order => view.edit([{ kind: 'roomOrder', order }]));
 }
 
-/** A room's sheet: name, icon, shown or hidden. Done turns what changed into edits; Cancel drops it. */
-function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft) {
+/**
+ * A room's sheet: name, icon, shown or hidden, and Move earlier / later. Done turns the name, icon and
+ * shown/hidden changes into edits; Cancel drops them. A move applies straight away (the bar behind reorders
+ * and the sheet stays open), so it's the keyboard's way to reorder. `focusName` when the sheet first opens.
+ */
+function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft, focusName: boolean) {
   const room = view.rooms.find(r => r.id === draft.id);
   const area = view.areaRooms.find(r => r.id === draft.id);
   const current: RoomDraft = { id: draft.id, name: room?.name ?? draft.name, icon: room?.icon ?? '', hidden: view.hiddenRooms.includes(draft.id) };
@@ -375,6 +404,23 @@ function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft) {
   show.addEventListener('change', () => { draft.hidden = !show.checked; });
   showField.append(show, el('span', '', 'Show in the room bar'));
 
+  const ids = view.rooms.map(r => r.id);
+  const at = ids.indexOf(draft.id);
+  const position = el('div', 'customise-field room-position');
+  position.setAttribute('role', 'group');
+  position.setAttribute('aria-label', 'Position in the room bar');
+  const move = (to: number, cls: 'earlier' | 'later') => {
+    // Keep focus on the same button for the next press, or on the other one once the room reaches the end.
+    const again = cls === 'earlier' ? to > 0 : to < ids.length - 1;
+    const b = textButton(`Move ${cls}`, `customise-action room-move ${cls}`,
+      () => view.edit([{ kind: 'roomOrder', order: moveItem(ids, at, to) }], `.room-sheet .room-move.${again ? cls : cls === 'earlier' ? 'later' : 'earlier'}`));
+    b.disabled = at < 0 || to < 0 || to >= ids.length;
+    return b;
+  };
+  const moves = el('div', 'room-position-actions');
+  moves.append(move(at - 1, 'earlier'), move(at + 1, 'later'));
+  position.append(el('span', '', `Position: ${at + 1} of ${ids.length}`), moves);
+
   const focusPill = () => page.querySelector<HTMLElement>(`${roomSelector(draft.id)} .room-edit-open`)?.focus();
   const close = () => { view.session.roomSheet = undefined; scrim.remove(); focusPill(); };
   const done = () => {
@@ -388,12 +434,12 @@ function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft) {
   doneButton.type = 'submit';
   const actions = el('div', 'customise-sheet-actions');
   actions.append(textButton('Cancel', 'customise-action', close), doneButton);
-  sheet.append(heading, nameField, iconField, showField, actions);
+  sheet.append(heading, nameField, iconField, showField, position, actions);
   sheet.addEventListener('submit', e => { e.preventDefault(); done(); });
   scrim.append(sheet);
   scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
   scrim.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
-  requestAnimationFrame(() => name.focus());
+  if (focusName) requestAnimationFrame(() => name.focus());
   return scrim;
 }
 

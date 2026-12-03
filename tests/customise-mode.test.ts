@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { applyEdits, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { CustomiseSession, dashboardPath, dropIndex, dropTarget, moveItem, roomSheetEdits, saveCustomise, type Rect } from '../src/customise-mode';
+import { CustomiseSession, dashboardPath, dropIndex, dropTarget, moveItem, pressIntent, roomSheetEdits, saveCustomise, type Rect } from '../src/customise-mode';
 import type { Hass } from '../src/types';
 
 const HOME = 'custom:flatwhite-home-card';
@@ -176,5 +176,21 @@ describe('roomSheetEdits', () => {
       { kind: 'roomName', id: 'hallway' },
       { kind: 'hide', list: 'rooms', id: 'hallway', hidden: false },
     ]);
+  });
+});
+
+describe('pressIntent', () => {
+  test('mouse and pen: a drag once the pointer travels 6 px', () => {
+    expect(pressIntent('mouse', 5, false)).toBe('wait');
+    expect(pressIntent('mouse', 6, false)).toBe('drag');
+    expect(pressIntent('pen', 12, false)).toBe('drag');
+  });
+
+  test('touch: a hold arms the drag; moving first is a scroll', () => {
+    expect(pressIntent('touch', 0, false)).toBe('wait');
+    expect(pressIntent('touch', 7, false)).toBe('wait');
+    expect(pressIntent('touch', 8, false)).toBe('scroll');
+    expect(pressIntent('touch', 30, false)).toBe('scroll');
+    expect(pressIntent('touch', 3, true)).toBe('drag');
   });
 });
