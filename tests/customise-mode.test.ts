@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { applyEdits, CARD_KEYS, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { CustomiseSession, dashboardPath, orderEdit, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise } from '../src/customise-mode';
+import { clearStoredEdits, CustomiseSession, dashboardPath, editsKey, orderEdit, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise, storedEdits, storeEdits } from '../src/customise-mode';
 import { dropIndex, dropTarget, moveItem, pressIntent, type Rect } from '../src/drag';
 import type { Hass } from '../src/types';
 
@@ -41,6 +41,74 @@ describe('CustomiseSession', () => {
     const base = structuredClone(card);
     expect(s.preview(base)).toEqual(applyEdits(card, edits));
     expect(base).toEqual(card);
+  });
+});
+
+describe('CustomiseSession discard confirmation', () => {
+  test('a new edit takes back a pending "Discard changes?"', () => {
+    const s = new CustomiseSession();
+    s.add(edits[0]);
+    s.confirmingDiscard = true;
+    s.add(edits[1]);
+    expect(s.confirmingDiscard).toBe(false);
+  });
+});
+
+/** A sessionStorage stand-in; `broken` throws on every call, as storage does when it's blocked or full. */
+function fakeStorage(broken = false) {
+  const items = new Map<string, string>();
+  const guard = () => { if (broken) throw new DOMException('blocked', 'SecurityError'); };
+  return {
+    items,
+    getItem: (k: string) => { guard(); return items.get(k) ?? null; },
+    setItem: (k: string, v: string) => { guard(); items.set(k, String(v)); },
+    removeItem: (k: string) => { guard(); items.delete(k); },
+  } as unknown as Storage & { items: Map<string, string> };
+}
+
+describe('stored edits (an open session survives the dashboard reloading)', () => {
+  test('keyed by dashboard: every view of a dashboard shares a key; dashboards differ', () => {
+    expect(editsKey('/home-dash/main')).toBe(editsKey('/home-dash/other'));
+    expect(editsKey('/lovelace/0')).toBe(editsKey('/lovelace/home'));
+    expect(editsKey('/home-dash/main')).not.toBe(editsKey('/lovelace/0'));
+    expect(editsKey('/home-dash/main')).not.toBe(editsKey('/other-dash/main'));
+  });
+  test('stores and restores the edits', () => {
+    const storage = fakeStorage();
+    storeEdits(storage, editsKey('/home-dash/main'), edits);
+    expect(storedEdits(storage, editsKey('/home-dash/main'))).toEqual(edits);
+    expect(storedEdits(storage, editsKey('/other-dash/main'))).toEqual([]);
+  });
+  test('no edits stores nothing and drops what was stored', () => {
+    const storage = fakeStorage();
+    const key = editsKey('/home-dash');
+    storeEdits(storage, key, edits);
+    storeEdits(storage, key, []);
+    expect(storage.items.size).toBe(0);
+  });
+  test('clearing removes them', () => {
+    const storage = fakeStorage();
+    const key = editsKey('/home-dash');
+    storeEdits(storage, key, edits);
+    clearStoredEdits(storage, key);
+    expect(storedEdits(storage, key)).toEqual([]);
+    expect(storage.items.size).toBe(0);
+  });
+  test('anything that is not a list of edits restores as none', () => {
+    const storage = fakeStorage();
+    const key = editsKey('/home-dash');
+    for (const junk of ['{', '42', '{"edits":5}', '[{"kind":"explode"}]', '[null]', JSON.stringify({ v: 1, edits: [{ kind: 'nope' }] })]) {
+      storage.items.set(key, junk);
+      expect(storedEdits(storage, key)).toEqual([]);
+    }
+  });
+  test('storage that throws, or none at all, is ignored', () => {
+    const broken = fakeStorage(true);
+    expect(() => storeEdits(broken, 'k', edits)).not.toThrow();
+    expect(() => clearStoredEdits(broken, 'k')).not.toThrow();
+    expect(storedEdits(broken, 'k')).toEqual([]);
+    expect(() => storeEdits(undefined, 'k', edits)).not.toThrow();
+    expect(storedEdits(undefined, 'k')).toEqual([]);
   });
 });
 

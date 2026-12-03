@@ -18,7 +18,9 @@ export class CustomiseSession {
   fallback?: SaveFallback;
   /** The room sheet, while open: the values being edited (kept here so a rebuild of the page keeps it open). */
   roomSheet?: RoomDraft;
-  add(e: Edit) { this.edits.push(e); this.error = undefined; }
+  /** The bar is asking "Discard changes?" after Cancel was pressed with edits made. */
+  confirmingDiscard = false;
+  add(e: Edit) { this.edits.push(e); this.error = undefined; this.confirmingDiscard = false; }
   /** The card config with this session's edits applied, for re-rendering live while editing. */
   preview(base: Record<string, any>): Record<string, any> { return applyEdits(base, this.edits); }
 }
@@ -27,6 +29,32 @@ export class CustomiseSession {
 export function dashboardPath(pathname: string): string | null {
   const first = pathname.split('/').filter(Boolean)[0] ?? 'lovelace';
   return first === 'lovelace' ? null : decodeURIComponent(first);
+}
+
+/**
+ * An open session's edits, kept in sessionStorage so they survive Home Assistant rebuilding the card (it does
+ * when the dashboard is saved from anywhere). One key per dashboard: Done can only save where there's one card.
+ * Storage can be missing, blocked or full, so every access is guarded and a failure just means nothing is kept.
+ */
+export const editsKey = (pathname: string) => `flatwhite-customise:${dashboardPath(pathname) ?? 'lovelace'}`;
+const EDIT_KINDS = new Set<Edit['kind']>(['roomOrder', 'overviewOrder', 'roomName', 'roomIcon', 'hide', 'place']);
+export function storeEdits(storage: Storage | undefined, key: string, edits: Edit[]) {
+  try {
+    if (edits.length) storage?.setItem(key, JSON.stringify(edits)); else storage?.removeItem(key);
+  } catch { /* not kept */ }
+}
+export function storedEdits(storage: Storage | undefined, key: string): Edit[] {
+  try {
+    const v: unknown = JSON.parse(storage?.getItem(key) ?? '[]');
+    return Array.isArray(v) && v.every(e => !!e && typeof e === 'object' && EDIT_KINDS.has((e as Edit).kind)) ? v : [];
+  } catch { return []; }
+}
+export function clearStoredEdits(storage: Storage | undefined, key: string) {
+  try { storage?.removeItem(key); } catch { /* nothing to clear */ }
+}
+/** This tab's sessionStorage, or undefined where reaching it throws (blocked site data). */
+export function sessionStore(): Storage | undefined {
+  try { return sessionStorage; } catch { return undefined; }
 }
 
 const at = (node: any, path: CardPath) => path.reduce((n, k) => n?.[k], node);
@@ -219,7 +247,7 @@ function editCards(main: HTMLElement, view: CustomiseView) {
   const left = new Set(view.hiddenEntities);
   for (const item of bento.querySelectorAll<HTMLElement>('.light-tile[data-entity], .speaker[data-entity]')) {
     const entity = item.dataset.entity!, name = item.dataset.name || entity, out = left.has(entity);
-    const cover = el('div', 'entity-edit');
+    const cover = el('div', item.classList.contains('light-tile') ? 'entity-edit on-tile' : 'entity-edit');
     const eye = button(`${out ? 'Show' : 'Hide'} ${name}`, out ? 'mdi:eye-off-outline' : 'mdi:eye-outline',
       () => view.edit([{ kind: 'hide', list: 'entities', id: entity, hidden: !out }], `.entity-eye[data-id="${CSS.escape(entity)}"]`), 'card-tool entity-eye');
     eye.dataset.id = entity;
@@ -421,7 +449,12 @@ function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft, foc
   sheet.addEventListener('submit', e => { e.preventDefault(); done(); });
   scrim.append(sheet);
   scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
-  scrim.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  // Escape that closes the icon picker's dropdown (or that something else already handled) leaves the sheet open.
+  scrim.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.composedPath().some(n => n instanceof Element && n.localName === 'ha-icon-picker')) return;
+    e.stopPropagation();
+    close();
+  });
   if (focusName) requestAnimationFrame(() => name.focus());
   return scrim;
 }
@@ -433,15 +466,37 @@ function textButton(label: string, cls: string, action: () => void) {
   return b;
 }
 
-function customiseBar({ session, cancel, done }: CustomiseView) {
+/**
+ * The bar: Customising, status, Cancel and Done. Cancel with edits made asks first, in the bar itself
+ * ("Discard changes?" with Keep editing / Discard), so one stray tap can't lose the session.
+ */
+function customiseBar(view: CustomiseView): HTMLElement {
+  const { session, cancel, done } = view;
   const bar = el('div', 'customise-bar');
   bar.setAttribute(CHROME_ATTR, '');
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Customise');
+  const redraw = (focus: string) => {
+    const next = customiseBar(view);
+    bar.replaceWith(next);
+    next.querySelector<HTMLElement>(focus)?.focus();
+  };
+  if (session.confirmingDiscard) {
+    const status = el('span', 'customise-status confirm', 'Discard changes?');
+    status.setAttribute('role', 'status');
+    const keep = textButton('Keep editing', 'customise-action keep', () => { session.confirmingDiscard = false; redraw('.customise-action.cancel'); });
+    const discard = textButton('Discard', 'customise-action danger', () => { session.confirmingDiscard = false; cancel(); });
+    bar.append(el('span', 'customise-title', 'Customising'), status, keep, discard);
+    return bar;
+  }
   const status = el('span', 'customise-status', session.error ? `Couldn't save: ${session.error}` : '');
   status.setAttribute('role', 'status');
   status.classList.toggle('error', !!session.error);
-  const cancelButton = textButton('Cancel', 'customise-action', cancel);
+  const cancelButton = textButton('Cancel', 'customise-action cancel', () => {
+    if (!session.edits.length) { cancel(); return; }
+    session.confirmingDiscard = true;
+    redraw('.customise-action.keep');
+  });
   const doneButton = textButton(session.saving ? 'Saving…' : 'Done', 'customise-action primary', done);
   cancelButton.disabled = doneButton.disabled = session.saving;
   bar.append(el('span', 'customise-title', 'Customising'), status, cancelButton, doneButton);
