@@ -1,4 +1,5 @@
 import { el, icon, moreInfo, type Hass } from './types';
+import { addDays, anchorDay, bandOf, startOfDay, VIEW_DAYS, windowFor, type Band, type Point, type View } from './energy-range';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -23,14 +24,9 @@ export interface EnergyConfig {
   /** false: one colour for every hour. */
   bands?: boolean;
 }
-type Point = { start: number; change: number };
-type Band = 'night' | 'day' | 'peak';
 const DAY = 86400000;
 const REFRESH_MS = 30 * 60000;
 
-/** Hours from `from` up to (not including) `to`, wrapping past midnight. */
-function within(hour: number, [from, to]: [number, number]) { return from <= to ? hour >= from && hour < to : hour >= from || hour < to; }
-function startOfDay(t: number) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
 function median(values: number[]) { const s = [...values].sort((a, b) => a - b); const m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0; }
 
 export class FlatwhiteEnergyCard extends HTMLElement {
@@ -45,6 +41,12 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   private fetching = false;
   private failed = '';
   private tick?: ReturnType<typeof setInterval>;
+  private view: View = 'day';
+  private offset = 0;
+  private selected?: number;
+  /** Hourly (and daily cost) points per fetched window, keyed `${from}-${to}`. */
+  private windows = new Map<string, { hourly: Point[]; cost: Point[] }>();
+  private request = 0;
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -54,7 +56,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!config?.statistic) throw Error('Set statistic to your grid consumption (as chosen in Settings → Energy).');
     const changed = config.statistic !== this.config.statistic || config.cost !== this.config.cost;
     this.config = { ...config };
-    if (changed) { this.fetchedAt = 0; this.hourly = []; this.daily = []; this.costDaily = []; }
+    if (changed) { this.fetchedAt = 0; this.hourly = []; this.daily = []; this.costDaily = []; this.windows.clear(); }
     this.build();
     this.update();
   }
@@ -131,12 +133,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     const currency = (this.data as any)?.config?.currency || 'EUR';
     try { return new Intl.NumberFormat(this.locale(), { style: 'currency', currency }).format(value); } catch { return value.toFixed(2); }
   }
-  private band(hour: number): Band {
-    if (this.config.bands === false) return 'day';
-    if (within(hour, this.config.peak ?? [17, 19])) return 'peak';
-    if (within(hour, this.config.night ?? [23, 8])) return 'night';
-    return 'day';
-  }
+  private band(hour: number): Band { return bandOf(hour, this.config); }
 
   /** Long-term statistics for a statistic id, or for a sensor's own statistics. */
   private async stats(id: string, period: 'hour' | 'day', from: number, to: number): Promise<Point[]> {
@@ -156,13 +153,36 @@ export class FlatwhiteEnergyCard extends HTMLElement {
         this.stats(this.config.statistic, 'day', startOfDay(today - 70 * DAY), now),
         this.config.cost ? this.stats(this.config.cost, 'day', startOfDay(today - 70 * DAY), now) : Promise.resolve([]),
       ]);
-      this.hourly = hourly; this.daily = daily; this.costDaily = costDaily; this.failed = '';
+      this.hourly = hourly; this.daily = daily; this.costDaily = costDaily; this.failed = ''; this.windows.clear();
     } catch (e: any) {
       this.failed = e?.message || 'Could not read the energy statistics.';
     } finally {
       this.fetching = false;
       this.render();
     }
+  }
+
+  /** The shown window plus the one before it, fetched once and cached. The latest request wins. */
+  private shownRange(anchor: number) {
+    const shown = windowFor(this.view, anchor, this.offset);
+    return { shown, from: addDays(shown.from, -VIEW_DAYS[this.view]), to: shown.to };
+  }
+  private cached(from: number, to: number) { return this.windows.get(`${from}-${to}`); }
+  private async loadWindow(from: number, to: number) {
+    const key = `${from}-${to}`;
+    if (this.windows.has(key) || !this.data?.callWS) return;
+    const token = ++this.request;
+    try {
+      const [hourly, cost] = await Promise.all([
+        this.stats(this.config.statistic, 'hour', from, to),
+        this.config.cost ? this.stats(this.config.cost, 'day', from, to) : Promise.resolve([]),
+      ]);
+      this.windows.set(key, { hourly, cost });
+    } catch (e: any) {
+      this.windows.set(key, { hourly: [], cost: [] });
+      if (token === this.request) this.failed = e?.message || 'Could not read the energy statistics.';
+    }
+    if (token === this.request) this.render();
   }
 
   private update() {
@@ -176,25 +196,14 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     else this.render();
   }
 
-  /** The most recent day the meter has reported, preferring one with all 24 hours in. */
-  private latestDay() {
-    const byDay = new Map<number, Point[]>();
-    for (const h of this.hourly) { const d = startOfDay(h.start); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d)!.push(h); }
-    const days = [...byDay.entries()].filter(([, hs]) => hs.some(h => h.change > 0)).sort((a, b) => b[0] - a[0]);
-    const complete = days.find(([, hs]) => hs.some(h => new Date(h.start).getHours() === 23));
-    const chosen = complete ?? days[0];
-    if (chosen) return { day: chosen[0], hours: chosen[1], complete: !!complete && chosen === complete };
-    const last = [...this.daily].reverse().find(d => d.change > 0);
-    return last ? { day: startOfDay(last.start), hours: [] as Point[], complete: true } : undefined;
-  }
 
   private render() {
     const n = this.nodes;
     if (!n.card) return;
-    const latest = this.latestDay();
+    const anchor = anchorDay(this.hourly, this.daily);
     const card = n.card;
-    card.toggleAttribute('data-empty', !latest);
-    if (!latest) {
+    card.toggleAttribute('data-empty', !anchor);
+    if (!anchor) {
       n.when.textContent = this.fetching || !this.fetchedAt ? 'Reading the meter…' : '';
       n.empty.textContent = this.failed || (this.fetching || !this.fetchedAt ? '' : 'No readings yet. Meters that report through ESB Networks arrive a day or two late, so check back tomorrow.');
       return;
@@ -202,10 +211,19 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     n.empty.textContent = '';
     const locale = this.locale();
     const fmt = (v: number, digits = 1) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    const { day, hours, complete } = latest;
+    const range = this.shownRange(anchor.day);
+    const day = range.shown.days[range.shown.days.length - 1];
+    let hours: Point[];
+    if (this.offset === 0) hours = this.hourly.filter(h => startOfDay(h.start) === day);
+    else {
+      const cached = this.cached(range.from, range.to);
+      if (!cached) void this.loadWindow(range.from, range.to);
+      hours = (cached?.hourly ?? []).filter(h => startOfDay(h.start) === day);
+    }
+    const complete = this.offset > 0 || anchor.complete;
     const today = startOfDay(Date.now());
-    const label = day === today ? 'Today' : day === today - DAY ? 'Yesterday' : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' }).format(day);
-    n.when.textContent = `${label}${complete ? '' : ' so far'} · ${day >= today - DAY ? 'latest reading' : 'latest from the meter'}`;
+    const label = day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' }).format(day);
+    n.when.textContent = this.offset > 0 ? label : `${label}${complete ? '' : ' so far'} · ${day >= addDays(today, -1) ? 'latest reading' : 'latest from the meter'}`;
 
     const dayTotal = hours.length ? hours.reduce((s, h) => s + h.change, 0) : this.daily.find(d => startOfDay(d.start) === day)?.change ?? 0;
     n.kwh.textContent = fmt(dayTotal);
