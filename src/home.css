@@ -279,6 +279,37 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 .customise-sheet p { margin: 0 0 14px; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .customise-yaml { margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow: auto; max-height: 40dvh; user-select: text; }
 .customise-sheet-actions { display: flex; justify-content: flex-end; gap: 10px; }
+/* Room sheet: name, icon, shown or hidden. */
+.customise-field { display: grid; gap: 6px; margin: 0 0 16px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.customise-field input { min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--well); color: var(--fg); font: inherit; font-size: 16px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--rim-low); }
+.customise-field input:user-invalid { box-shadow: inset 0 0 0 2px var(--danger); }
+.customise-field small { font-size: 13px; font-weight: 500; }
+.customise-field ha-icon-picker { display: block; }
+.customise-check { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; font-size: 15px; font-weight: 600; }
+.customise-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+
+/* Room bar while customising: every room, hidden ones faded. A press drags (no long-press), a tap opens the sheet. */
+.dock.editing { -webkit-user-select: none; user-select: none; }
+.room-edit { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 44px; padding-right: 4px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.room-edit.fixed { padding: 0 18px; background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.room-edit-open {
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; border: 0; background: transparent; color: var(--fg); cursor: grab;
+  min-height: 44px; padding: 0 4px 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap;
+}
+.room-edit-open ha-icon, .room-eye ha-icon, .room-move ha-icon { --mdc-icon-size: 18px; }
+.room-eye, .room-move { -webkit-appearance: none; appearance: none; border: 0; width: 36px; height: 36px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: transparent; color: var(--muted); }
+.room-move:disabled { opacity: .35; }
+@media (hover: hover) { .room-eye:hover, .room-move:hover:not(:disabled) { background: var(--well-hover); } }
+/* Move earlier / later are for the keyboard: out of sight until a key moves focus into the pill. */
+.room-edit:not(:has(:focus-visible)) .room-move { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.room-edit.hidden-room { background: transparent; }
+.room-edit.hidden-room .room-edit-open { opacity: .45; }
+.room-edit.dragging { z-index: 3; cursor: grabbing; background: var(--raised); box-shadow: inset 0 1px 0 var(--rim), inset 0 0 0 1px var(--rim-low), 0 10px 24px -8px var(--drop); }
+.room-edit.dragging .room-edit-open { cursor: grabbing; }
+/* Where the dragged room will land. */
+.room-edit[data-drop]::after { content: ''; position: absolute; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--focus); }
+.room-edit[data-drop="before"]::after { left: -3.5px; }
+.room-edit[data-drop="after"]::after { right: -3.5px; }
 
 /* ---------- Responsive (by available width, not device) ---------- */
 @container (max-width: 1060px) {

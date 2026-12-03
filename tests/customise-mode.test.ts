@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { applyEdits, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { CustomiseSession, dashboardPath, saveCustomise } from '../src/customise-mode';
+import { CustomiseSession, dashboardPath, dropIndex, dropTarget, moveItem, roomSheetEdits, saveCustomise, type Rect } from '../src/customise-mode';
 import type { Hass } from '../src/types';
 
 const HOME = 'custom:flatwhite-home-card';
@@ -95,5 +95,86 @@ describe('saveCustomise', () => {
     expect(await saveCustomise(hass, edits, { pathname: '/lovelace' })).toEqual({ ok: false, reason: 'error', message: 'Unauthorized' });
     const broken = { states: {}, callService: async () => undefined, callWS: async () => { throw new Error('Connection lost'); } } as unknown as Hass;
     expect(await saveCustomise(broken, edits, { pathname: '/home-dash' })).toEqual({ ok: false, reason: 'error', message: 'Connection lost' });
+  });
+});
+
+const box = (left: number, top: number, width: number, height: number): Rect => ({ left, top, right: left + width, bottom: top + height });
+
+describe('moveItem', () => {
+  test('moves one item to a new index without mutating the list', () => {
+    const list = ['a', 'b', 'c', 'd'];
+    expect(moveItem(list, 0, 2)).toEqual(['b', 'c', 'a', 'd']);
+    expect(moveItem(list, 3, 0)).toEqual(['d', 'a', 'b', 'c']);
+    expect(moveItem(list, 1, 1)).toEqual(list);
+    expect(list).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('dropTarget and dropIndex', () => {
+  // A row of pills of different widths: a [0,80], b [84,284], c [288,348].
+  const row = [box(0, 0, 80, 44), box(84, 0, 200, 44), box(288, 0, 60, 44)];
+
+  test('row: the nearest other item, and which half of it the pointer is over', () => {
+    expect(dropTarget(row, 0, 120, 20)).toEqual({ target: 1, after: false });
+    expect(dropTarget(row, 0, 250, 20)).toEqual({ target: 1, after: true });
+    expect(dropTarget(row, 0, 500, 20)).toEqual({ target: 2, after: true });
+    expect(dropTarget(row, 2, -40, 20)).toEqual({ target: 0, after: false });
+    // Over its own slot the dragged item is skipped: the nearest other item wins.
+    expect(dropTarget(row, 1, 150, 20)).toEqual({ target: 0, after: true });
+  });
+
+  test('row: the new index of the dragged item', () => {
+    expect(dropIndex(0, 1, false)).toBe(0); // before b: already there
+    expect(dropIndex(0, 1, true)).toBe(1);
+    expect(dropIndex(0, 2, true)).toBe(2);
+    expect(dropIndex(0, 2, false)).toBe(1);
+    expect(dropIndex(2, 0, false)).toBe(0);
+    expect(dropIndex(2, 1, true)).toBe(2); // after b: already there
+  });
+
+  test('grid: rows wrap; above or below an item decides before or after', () => {
+    // Two rows of two cards: 0 [0,0], 1 [210,0], 2 [0,160], 3 [210,160]; each 200 x 150.
+    const grid = [box(0, 0, 200, 150), box(210, 0, 200, 150), box(0, 160, 200, 150), box(210, 160, 200, 150)];
+    expect(dropTarget(grid, 0, 380, 250)).toEqual({ target: 3, after: true });
+    expect(dropTarget(grid, 0, 20, 250)).toEqual({ target: 2, after: false });
+    expect(dropTarget(grid, 3, 300, 20)).toEqual({ target: 1, after: false });
+    expect(dropTarget(grid, 0, 300, 400)).toEqual({ target: 3, after: true }); // below the last row
+    expect(dropTarget(grid, 3, 100, -30)).toEqual({ target: 0, after: false }); // above the first row
+    const { target, after } = dropTarget(grid, 0, 380, 250)!;
+    expect(moveItem(['a', 'b', 'c', 'd'], 0, dropIndex(0, target, after))).toEqual(['b', 'c', 'd', 'a']);
+  });
+
+  test('nothing else to drop on', () => {
+    expect(dropTarget([box(0, 0, 10, 10)], 0, 5, 5)).toBeNull();
+  });
+});
+
+describe('roomSheetEdits', () => {
+  const area = { id: 'hallway', name: 'Hallway', icon: 'mdi:door' };
+  const current = { id: 'hallway', name: 'Hallway', icon: 'mdi:door', hidden: false };
+
+  test('no changes, no edits', () => {
+    expect(roomSheetEdits(current, area, { ...current })).toEqual([]);
+    expect(roomSheetEdits(current, area, { ...current, name: '  Hallway ' })).toEqual([]);
+  });
+
+  test('rename, re-icon and hide', () => {
+    expect(roomSheetEdits(current, area, { ...current, name: ' Entrance ', icon: 'mdi:coat-rack', hidden: true })).toEqual([
+      { kind: 'roomName', id: 'hallway', name: 'Entrance' },
+      { kind: 'roomIcon', id: 'hallway', icon: 'mdi:coat-rack' },
+      { kind: 'hide', list: 'rooms', id: 'hallway', hidden: true },
+    ]);
+  });
+
+  test("clearing the name or icon, or setting the area's own, restores the area's", () => {
+    const renamed = { ...current, name: 'Entrance', icon: 'mdi:coat-rack', hidden: true };
+    expect(roomSheetEdits(renamed, area, { ...renamed, name: '', icon: '' })).toEqual([
+      { kind: 'roomName', id: 'hallway' },
+      { kind: 'roomIcon', id: 'hallway' },
+    ]);
+    expect(roomSheetEdits(renamed, area, { ...renamed, name: 'Hallway', hidden: false })).toEqual([
+      { kind: 'roomName', id: 'hallway' },
+      { kind: 'hide', list: 'rooms', id: 'hallway', hidden: false },
+    ]);
   });
 });

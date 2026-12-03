@@ -1,6 +1,6 @@
 // Customise mode: the edit session, saving it to the dashboard, and the edit chrome drawn over the home page.
-import { applyEdits, customiseYaml, findCards, type CardPath, type Edit, replaceAt } from './customise';
-import { el, type Hass } from './types';
+import { applyEdits, customiseYaml, findCards, type CardPath, type Edit, replaceAt, type Room } from './customise';
+import { button, el, icon, type Hass } from './types';
 
 export type SaveResult =
   | { ok: true }
@@ -15,6 +15,8 @@ export class CustomiseSession {
   error?: string;
   /** Shown as a sheet: why Done can't save here, with the YAML to copy. */
   fallback?: SaveFallback;
+  /** The room sheet, while open: the values being edited (kept here so a rebuild of the page keeps it open). */
+  roomSheet?: RoomDraft;
   add(e: Edit) { this.edits.push(e); this.error = undefined; }
   /** The card config with this session's edits applied, for re-rendering live while editing. */
   preview(base: Record<string, any>): Record<string, any> { return applyEdits(base, this.edits); }
@@ -68,7 +70,17 @@ export async function saveCustomise(hass: Hass, edits: Edit[], { card = {}, path
 /** Marks edit chrome: taps inside it work while customising; taps anywhere else are swallowed. */
 export const CHROME_ATTR = 'data-edit-chrome';
 
-export interface CustomiseView { session: CustomiseSession; cancel(): void; done(): void; dismissFallback(): void; }
+export interface CustomiseView {
+  session: CustomiseSession; cancel(): void; done(): void; dismissFallback(): void;
+  /** Every room in bar order, hidden ones included, with this session's names and icons applied. */
+  rooms: Room[];
+  /** The rooms as Home Assistant's areas (or the YAML) define them, before any renaming: what clearing a field restores. */
+  areaRooms: Room[];
+  hiddenRooms: string[];
+  hass?: Hass;
+  /** Adds the edits to the session and rebuilds the page, then focuses the first match of `focus` (a selector). */
+  edit(edits: Edit[], focus?: string): void;
+}
 
 /**
  * Turns a freshly built home page into its Customise version. The home card calls this at the end of
@@ -80,7 +92,9 @@ export function customiseChrome(page: HTMLElement, main: HTMLElement, view: Cust
   freezeDevices(page);
   blockDeviceTaps(page);
   main.prepend(customiseBar(view));
-  // Room editing (Task 5) and overview card editing (Task 6) attach their chrome here.
+  editRoomBar(page, view);
+  // Overview card editing (Task 6) attaches its chrome here.
+  if (view.session.roomSheet) page.append(roomSheet(page, view, view.session.roomSheet));
   if (view.session.fallback) page.append(fallbackSheet(view.session.fallback, view.dismissFallback));
 }
 
@@ -104,6 +118,283 @@ function blockDeviceTaps(page: HTMLElement) {
     e.stopPropagation();
   };
   for (const type of ['click', 'pointerdown', 'input', 'change']) page.addEventListener(type, stop, true);
+}
+
+export type Rect = { left: number; top: number; right: number; bottom: number };
+
+/** A copy of `list` with the item at `from` moved to index `to`. */
+export function moveItem<T>(list: T[], from: number, to: number): T[] {
+  const out = [...list];
+  out.splice(to, 0, ...out.splice(from, 1));
+  return out;
+}
+
+/**
+ * Where a dragged item would land: the nearest other item to the pointer (by distance to its rect, so it works
+ * for a row and for a wrapping grid), and whether the drop goes after it (pointer below it, or level with it and
+ * past its middle). Null when there's nothing else to drop on.
+ */
+export function dropTarget(rects: Rect[], from: number, x: number, y: number): { target: number; after: boolean } | null {
+  let target = -1, best = Infinity;
+  rects.forEach((r, i) => {
+    if (i === from) return;
+    const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+    if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; target = i; }
+  });
+  if (target < 0) return null;
+  const r = rects[target];
+  return { target, after: y > r.bottom || (y >= r.top && x >= (r.left + r.right) / 2) };
+}
+
+/** The dragged item's index in the new order, dropped before or after `target` (indexes in the current order). */
+export function dropIndex(from: number, target: number, after: boolean): number {
+  const slot = target + (after ? 1 : 0);
+  return slot > from ? slot - 1 : slot;
+}
+
+const DRAG_THRESHOLD = 6;
+const EDGE_ZONE = 48;
+const EDGE_SPEED = 14;
+
+/**
+ * Drag to reorder `items` (children of `container`, each with a `data-id`). A press moves nothing until the
+ * pointer travels 6 px, so a tap is still a tap; then the item follows the pointer, the item it would land
+ * beside gets `data-drop="before|after"`, and a horizontally scrolling container scrolls when the pointer is
+ * near its edge. On release `onDrop` gets every id in the new order (only if it changed). Presses on
+ * `[data-no-drag]` elements, or outside `handle` when given, don't drag. Returns a function that detaches it all.
+ */
+export function dragReorder(container: HTMLElement, items: HTMLElement[], onDrop: (ids: string[]) => void, { handle }: { handle?: string } = {}): () => void {
+  const offs: (() => void)[] = [];
+  let cancel: (() => void) | undefined;
+  for (const item of items) {
+    const grip = handle ? item.querySelector<HTMLElement>(handle) : item;
+    if (!grip) continue;
+    // The browser must not pan or select text from a press here: the press is a drag.
+    grip.style.touchAction = 'none';
+    grip.style.userSelect = grip.style.webkitUserSelect = 'none';
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary || cancel) return;
+      if (e.composedPath().some(n => n instanceof Element && n.hasAttribute('data-no-drag'))) return;
+      cancel = press(item, e);
+    };
+    grip.addEventListener('pointerdown', down);
+    offs.push(() => grip.removeEventListener('pointerdown', down));
+  }
+
+  function press(item: HTMLElement, start: PointerEvent) {
+    const from = items.indexOf(item);
+    const scrollX = container.scrollLeft, scrollY = container.scrollTop;
+    const startRects = items.map(i => i.getBoundingClientRect());
+    // A single row moves only sideways (so the item isn't clipped by a scrolling bar); a grid moves freely.
+    const row = startRects.every(r => Math.abs(r.top - startRects[0].top) < 1);
+    let x = start.clientX, y = start.clientY, dragging = false, raf = 0, to = from;
+    let marked: HTMLElement | undefined;
+
+    const place = () => {
+      const tx = x - start.clientX + container.scrollLeft - scrollX, ty = row ? 0 : y - start.clientY + container.scrollTop - scrollY;
+      item.style.transform = `translate(${tx}px, ${ty}px)`;
+      const hit = dropTarget(items.map(i => i.getBoundingClientRect()), from, x, y);
+      to = hit ? dropIndex(from, hit.target, hit.after) : from;
+      const mark = hit && to !== from ? items[hit.target] : undefined;
+      if (marked && marked !== mark) delete marked.dataset.drop;
+      if (mark && hit) mark.dataset.drop = hit.after ? 'after' : 'before';
+      marked = mark;
+    };
+    const edgeScroll = () => {
+      raf = requestAnimationFrame(edgeScroll);
+      if (container.scrollWidth <= container.clientWidth) return;
+      const r = container.getBoundingClientRect(), zone = Math.min(EDGE_ZONE, r.width / 4);
+      const depth = x < r.left + zone ? x - (r.left + zone) : x > r.right - zone ? x - (r.right - zone) : 0;
+      if (!depth) return;
+      const before = container.scrollLeft;
+      container.scrollLeft += Math.sign(depth) * Math.ceil(Math.min(1, Math.abs(depth) / zone) * EDGE_SPEED);
+      if (container.scrollLeft !== before) place();
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== start.pointerId) return;
+      x = e.clientX; y = e.clientY;
+      if (!dragging) {
+        if (Math.hypot(x - start.clientX, y - start.clientY) < DRAG_THRESHOLD) return;
+        dragging = true;
+        try { item.setPointerCapture(start.pointerId); } catch { /* pointer already gone */ }
+        item.classList.add('dragging');
+        container.classList.add('drag-active');
+        raf = requestAnimationFrame(edgeScroll);
+      }
+      e.preventDefault();
+      place();
+    };
+    const end = (e: PointerEvent) => { if (e.pointerId === start.pointerId) finish(e.type === 'pointerup'); };
+    const finish = (drop: boolean) => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      cancelAnimationFrame(raf);
+      cancel = undefined;
+      if (!dragging) return;
+      item.classList.remove('dragging');
+      container.classList.remove('drag-active');
+      item.style.transform = '';
+      if (marked) delete marked.dataset.drop;
+      // The release isn't a tap: swallow the click it may produce.
+      const swallow = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+      item.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => item.removeEventListener('click', swallow, { capture: true }), 300);
+      if (drop && to !== from) onDrop(moveItem(items.map(i => i.dataset.id ?? ''), from, to));
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    return () => finish(false);
+  }
+
+  return () => { cancel?.(); for (const off of offs) off(); };
+}
+
+/** What the room sheet is editing: the room's name, icon and whether it's hidden. */
+export type RoomDraft = { id: string; name: string; icon: string; hidden: boolean };
+
+/**
+ * The edits for a room sheet's Done: only what changed. A name or icon that is cleared, or set back to the
+ * area's own, removes the override so the area's name or icon shows (and follows it if it's renamed later).
+ */
+export function roomSheetEdits(current: RoomDraft, area: Room | undefined, draft: RoomDraft): Edit[] {
+  const edits: Edit[] = [];
+  const name = draft.name.trim(), glyph = draft.icon.trim();
+  if (name !== current.name) edits.push(!name || name === area?.name ? { kind: 'roomName', id: current.id } : { kind: 'roomName', id: current.id, name });
+  if (glyph !== current.icon) edits.push(!glyph || glyph === area?.icon ? { kind: 'roomIcon', id: current.id } : { kind: 'roomIcon', id: current.id, icon: glyph });
+  if (draft.hidden !== current.hidden) edits.push({ kind: 'hide', list: 'rooms', id: current.id, hidden: draft.hidden });
+  return edits;
+}
+
+const roomSelector = (id: string) => `.room-edit[data-id="${CSS.escape(id)}"]`;
+
+/**
+ * The room bar while customising: Overview (fixed first) then every room, hidden ones faded. Each room pill
+ * opens its sheet on a tap, drags to reorder, and has an eye and (for the keyboard) Move earlier / later.
+ * Replaces the dock's room buttons, which are inert while customising.
+ */
+function editRoomBar(page: HTMLElement, view: CustomiseView) {
+  const dock = page.querySelector<HTMLElement>('.dock');
+  if (!dock) return;
+  dock.setAttribute(CHROME_ATTR, '');
+  dock.classList.add('editing');
+  const hidden = new Set(view.hiddenRooms);
+  const ids = view.rooms.map(r => r.id);
+  const overview = el('span', 'room-edit fixed', 'Overview');
+  overview.title = 'Overview always comes first';
+  dock.append(overview);
+  const pills = view.rooms.map((room, i) => {
+    const isHidden = hidden.has(room.id);
+    const pill = el('div', 'room-edit');
+    pill.dataset.id = room.id;
+    pill.classList.toggle('hidden-room', isHidden);
+    pill.setAttribute('role', 'group');
+    pill.setAttribute('aria-label', room.name);
+    const open = el('button', 'room-edit-open');
+    open.type = 'button';
+    open.setAttribute('aria-label', `Edit ${room.name}${isHidden ? ' (hidden)' : ''}`);
+    open.title = 'Edit, or drag to reorder';
+    if (room.icon) open.append(icon(room.icon));
+    open.append(el('span', '', room.name));
+    open.addEventListener('click', () => {
+      const draft = { id: room.id, name: room.name, icon: room.icon, hidden: isHidden };
+      view.session.roomSheet = draft;
+      page.append(roomSheet(page, view, draft));
+    });
+    const move = (to: number, cls: 'earlier' | 'later') => {
+      // Keep focus on the same button for the next press, or on the other one once the room reaches the end.
+      const again = cls === 'earlier' ? to > 0 : to < ids.length - 1;
+      const focus = `${roomSelector(room.id)} .room-move.${again ? cls : cls === 'earlier' ? 'later' : 'earlier'}`;
+      const b = button(`Move ${room.name} ${cls}`, cls === 'earlier' ? 'mdi:chevron-left' : 'mdi:chevron-right',
+        () => view.edit([{ kind: 'roomOrder', order: moveItem(ids, i, to) }], focus), `room-move ${cls}`);
+      b.disabled = to < 0 || to >= ids.length;
+      b.dataset.noDrag = '';
+      return b;
+    };
+    const eye = button(`${isHidden ? 'Show' : 'Hide'} ${room.name}`, isHidden ? 'mdi:eye-off-outline' : 'mdi:eye-outline',
+      () => view.edit([{ kind: 'hide', list: 'rooms', id: room.id, hidden: !isHidden }], `${roomSelector(room.id)} .room-eye`), 'room-eye');
+    eye.dataset.noDrag = '';
+    pill.append(move(i - 1, 'earlier'), open, move(i + 1, 'later'), eye);
+    return pill;
+  });
+  dock.append(...pills);
+  dragReorder(dock, pills, order => view.edit([{ kind: 'roomOrder', order }]));
+}
+
+/** A room's sheet: name, icon, shown or hidden. Done turns what changed into edits; Cancel drops it. */
+function roomSheet(page: HTMLElement, view: CustomiseView, draft: RoomDraft) {
+  const room = view.rooms.find(r => r.id === draft.id);
+  const area = view.areaRooms.find(r => r.id === draft.id);
+  const current: RoomDraft = { id: draft.id, name: room?.name ?? draft.name, icon: room?.icon ?? '', hidden: view.hiddenRooms.includes(draft.id) };
+  const scrim = el('div', 'customise-scrim');
+  scrim.setAttribute(CHROME_ATTR, '');
+  const sheet = el('form', 'customise-sheet room-sheet');
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-labelledby', 'room-sheet-title');
+  sheet.noValidate = true;
+  const heading = el('h2', '', current.name);
+  heading.id = 'room-sheet-title';
+
+  const nameField = el('label', 'customise-field');
+  const name = el('input');
+  name.type = 'text';
+  name.value = draft.name;
+  name.placeholder = area?.name ?? '';
+  name.autocomplete = 'off';
+  name.addEventListener('input', () => { draft.name = name.value; });
+  nameField.append(el('span', '', 'Name'), name);
+  if (area?.name) nameField.append(el('small', '', `Leave empty to use “${area.name}”.`));
+
+  const iconField = el('label', 'customise-field');
+  let iconInput: HTMLInputElement | undefined;
+  if (customElements.get('ha-icon-picker')) {
+    const picker = document.createElement('ha-icon-picker') as HTMLElement & { hass?: Hass; value?: string; label?: string; placeholder?: string };
+    picker.hass = view.hass;
+    picker.value = draft.icon;
+    picker.placeholder = area?.icon ?? '';
+    picker.addEventListener('value-changed', e => { draft.icon = String((e as CustomEvent).detail?.value ?? ''); });
+    iconField.append(el('span', '', 'Icon'), picker);
+  } else {
+    iconInput = el('input');
+    iconInput.type = 'text';
+    iconInput.value = draft.icon;
+    iconInput.placeholder = area?.icon || 'mdi:sofa';
+    iconInput.pattern = '[a-z0-9\\-]+:[a-z0-9\\-]+';
+    iconInput.autocomplete = 'off';
+    iconInput.spellcheck = false;
+    iconInput.addEventListener('input', () => { draft.icon = iconInput!.value; iconInput!.setCustomValidity(''); });
+    iconField.append(el('span', '', 'Icon'), iconInput, el('small', '', 'A Material Design icon, like mdi:sofa. Leave empty for the area’s icon.'));
+  }
+
+  const showField = el('label', 'customise-check');
+  const show = el('input');
+  show.type = 'checkbox';
+  show.checked = !draft.hidden;
+  show.addEventListener('change', () => { draft.hidden = !show.checked; });
+  showField.append(show, el('span', '', 'Show in the room bar'));
+
+  const focusPill = () => page.querySelector<HTMLElement>(`${roomSelector(draft.id)} .room-edit-open`)?.focus();
+  const close = () => { view.session.roomSheet = undefined; scrim.remove(); focusPill(); };
+  const done = () => {
+    if (iconInput && !iconInput.checkValidity()) { iconInput.setCustomValidity('Use an icon name like mdi:sofa'); iconInput.reportValidity(); return; }
+    const edits = roomSheetEdits(current, area, draft);
+    view.session.roomSheet = undefined;
+    if (!edits.length) { close(); return; }
+    view.edit(edits, `${roomSelector(draft.id)} .room-edit-open`);
+  };
+  const doneButton = textButton('Done', 'customise-action primary', () => {});
+  doneButton.type = 'submit';
+  const actions = el('div', 'customise-sheet-actions');
+  actions.append(textButton('Cancel', 'customise-action', close), doneButton);
+  sheet.append(heading, nameField, iconField, showField, actions);
+  sheet.addEventListener('submit', e => { e.preventDefault(); done(); });
+  scrim.append(sheet);
+  scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
+  scrim.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  requestAnimationFrame(() => name.focus());
+  return scrim;
 }
 
 function textButton(label: string, cls: string, action: () => void) {
