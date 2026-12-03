@@ -176,3 +176,38 @@ describe('Electricity card: an identical update changes no DOM node', async () =
     expect(targets.size === 1 && targets.has(live)).toBe(true);
   });
 });
+
+describe('Weather card: an identical update changes no DOM node', async () => {
+  const { FlatwhiteWeatherCard } = await import('../src/weather');
+  const HOUR = 3600000, now = Date.now();
+  const hourly = Array.from({ length: 12 }, (_, i) => ({ datetime: new Date(now + i * HOUR).toISOString(), condition: i % 3 ? 'rainy' : 'cloudy', temperature: 8 + i % 4, precipitation: i % 2 ? 0.4 : 0 }));
+  const daily = Array.from({ length: 7 }, (_, i) => ({ datetime: new Date(now + i * 24 * HOUR).toISOString(), condition: 'partlycloudy', temperature: 10 + i, templow: 3 + i % 3, precipitation: i }));
+  const makeHass = (temperature = 9.4) => ({
+    states: { 'weather.home': { entity_id: 'weather.home', state: 'rainy', last_changed: '2026-12-03T10:00:00Z', attributes: { temperature, temperature_unit: '°C', humidity: 81, wind_speed: 14, wind_bearing: 200, uv_index: 1 } } },
+    locale: { language: 'en-IE' }, callService: async () => undefined,
+    callWS: async (msg: any) => ({ response: { 'weather.home': { forecast: msg.service_data.type === 'daily' ? daily : hourly } } }),
+  });
+  const setup = async () => {
+    const card = mount<any>(FlatwhiteWeatherCard);
+    card.setConfig({ entity: 'weather.home' });
+    document.body.append(card);
+    const hass = makeHass();
+    card.hass = hass;
+    await settle();
+    return { card, hass, root: card.shadowRoot as ShadowRoot };
+  };
+
+  test('with forecasts', async () => {
+    const { card, hass, root } = await setup();
+    expect(root.querySelectorAll('.day').length).toBe(6);
+    expect(root.querySelectorAll('.hour').length).toBe(10);
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('a new temperature changes only the reading and the dot, not the rows', async () => {
+    const { card, root } = await setup();
+    const rows = Array.from(root.querySelectorAll('.day, .hour, .fact'));
+    card.hass = makeHass(12.2);
+    expect(root.querySelector('.temp')?.textContent).toBe('12°');
+    expect(same(root.querySelectorAll('.day, .hour, .fact'), rows)).toBe(true);
+  });
+});
