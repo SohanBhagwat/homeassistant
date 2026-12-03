@@ -9,13 +9,22 @@ import type {Hass} from './types';
 export interface Room {id:string;name:string;icon:string;}
 export interface Light {entity:string;name:string;room:string;icon?:string;door?:string;}
 export interface Media {entity:string;name:string;room:string;}
-type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network';
+type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy';
 export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
   tesla?:{prefix:string;name?:string};vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
   network?:{ping?:string;speedtest?:string;dns?:string;devices?:{prefix:string;name?:string;icon?:string}[]};
+  energy?:{statistic:string;cost?:string;power?:string};
   placement?:Partial<Record<Card,string>>;
 }
+
+/**
+ * The grid meter chosen in Settings → Energy. It comes from a websocket call, so it is loaded once
+ * per connection and `onReady` runs when it arrives; until then discovery simply has no energy.
+ */
+let energyPrefs:any;let energyLoading:unknown;
+export function loadEnergy(hass:Hass,onReady:()=>void){if(!hass.callWS||energyLoading===hass.connection)return;energyLoading=hass.connection;hass.callWS({type:'energy/get_prefs'}).then(p=>{energyPrefs=p;cache=undefined;onReady();},()=>{});}
+function energyFrom(prefs:any){for(const src of prefs?.energy_sources||[]){if(src.type!=='grid')continue;const from=src.flow_from?.[0]||src;const statistic=from.stat_energy_from;if(!statistic)continue;const power=[src.stat_rate,src.power?.[0]?.stat_rate,from.stat_rate].find((x:any)=>typeof x==='string'&&x.startsWith('sensor.'));return {statistic,cost:from.stat_cost||undefined,power};}return undefined;}
 
 const ROOM_ICONS:[RegExp,string][]=[
   [/living|lounge|salon|soggiorno|wohnzimmer|sitting/i,'mdi:sofa-outline'],[/kitchen|cucina|küche|keuken|cuisine/i,'mdi:countertop-outline'],
@@ -87,6 +96,7 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
     out.network={ping,speedtest:speed?prefixOf(speed,'sensor','_download'):undefined,dns:dns?prefixOf(dns,'switch','_enable_ad_blocking'):undefined,devices:devs.length?devs:undefined};
     place('network',ping||speed);
   }
+  out.energy=energyFrom(energyPrefs);
   if(Object.keys(placement).length)out.placement=placement;
 
   // Rooms: the areas that have something to show, in Home Assistant's own order (floor by floor when floors are set up).

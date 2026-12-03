@@ -92,7 +92,7 @@
  * Layers, back to front: tinted lens (blur + saturation) → edge thickness glow → specular
  * hotspot where the light falls (::after) → rim brightest on the side facing the light (::before).
  * Shadows fall away from the light: a tight contact shadow and a wide, soft ambient one. */
-.tv, .vacuum, .dishwasher, .printer, .network, .tesla, .weather, ha-card.coffee {
+.tv, .vacuum, .dishwasher, .printer, .network, .energy, .tesla, .weather, ha-card.coffee {
   position: relative;
   isolation: isolate;
   color: var(--fg);
@@ -110,7 +110,7 @@
     calc(var(--sx, 0) * 16px) calc(var(--sy, 1) * 16px + 12px) 26px -10px var(--contact),
     calc(var(--sx, 0) * 34px) calc(var(--sy, 1) * 34px + 30px) 70px -20px var(--drop);
 }
-.tv::before, .vacuum::before, .dishwasher::before, .printer::before, .network::before, .tesla::before, .weather::before, ha-card.coffee::before {
+.tv::before, .vacuum::before, .dishwasher::before, .printer::before, .network::before, .energy::before, .tesla::before, .weather::before, ha-card.coffee::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -125,7 +125,7 @@
   pointer-events: none;
   z-index: 3;
 }
-.tv::after, .vacuum::after, .dishwasher::after, .printer::after, .network::after, .tesla::after, .weather::after, ha-card.coffee::after {
+.tv::after, .vacuum::after, .dishwasher::after, .printer::after, .network::after, .energy::after, .tesla::after, .weather::after, ha-card.coffee::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -137,7 +137,7 @@
     linear-gradient(180deg, var(--sheen) 0%, transparent 34%);
   mix-blend-mode: normal;
 }
-.tv > *, .vacuum > *, .dishwasher > *, .printer > *, .network > *, .tesla > *, .weather > *, ha-card.coffee > * { position: relative; z-index: 1; }
+.tv > *, .vacuum > *, .dishwasher > *, .printer > *, .network > *, .energy > *, .tesla > *, .weather > *, ha-card.coffee > * { position: relative; z-index: 1; }
 .tv > .error, .vacuum > .error, .dishwasher > .error, .printer > .error, .tesla > .error { position: relative; }
 
 /* Product photos stand on a faint glossy floor. They never move. */
@@ -212,7 +212,7 @@ h2 { letter-spacing: -.022em; }
 @media (prefers-reduced-transparency: reduce) {
   .light, .glass.light, .signature.light { --glass: rgba(246, 242, 237, .97); --glass-strong: rgba(250, 247, 243, .98); --well: rgba(20, 26, 36, .05); }
   .dark, .glass.dark, .signature.dark { --glass: rgba(41, 30, 24, .97); --glass-strong: rgba(48, 36, 29, .98); --well: rgba(255, 255, 255, .06); }
-  .tv, .vacuum, .dishwasher, .printer, .network, .tesla, .weather, ha-card.coffee { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .tv, .vacuum, .dishwasher, .printer, .network, .energy, .tesla, .weather, ha-card.coffee { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
   .light, .glass.light, .signature.light { --glass: rgba(255, 255, 255, .95); --glass-strong: #fff; --muted: #2a313b; --rim-low: rgba(18, 22, 29, .38); }
