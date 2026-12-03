@@ -1,4 +1,4 @@
-import { el, icon, connected, emitError, fillRanges, syncRange, throttle, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, fillRanges, setChildren, setText, syncRange, throttle, type Hass, type Entity } from './types';
 import css from './tv.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, hasPhoto } from './photos';
@@ -195,7 +195,7 @@ export class FlatwhiteTvCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -208,9 +208,9 @@ export class FlatwhiteTvCard extends HTMLElement {
     const on = state !== 'off' && state !== 'unavailable' && state !== 'standby';
     const a = tv?.attributes ?? {};
 
-    n.name.textContent = this.config.name || 'TV';
+    setText(n.name, this.config.name || 'TV');
     const what = a.media_title || a.app_name || a.source;
-    n.status.textContent = on ? ['On', what].filter(Boolean).join(' · ') : state === 'unavailable' ? 'Unavailable' : 'Off';
+    setText(n.status, on ? ['On', what].filter(Boolean).join(' · ') : state === 'unavailable' ? 'Unavailable' : 'Off');
     n.card.classList.toggle('on', on);
     n.power.classList.toggle('active', on);
     n.power.setAttribute('aria-label', on ? 'Turn the TV off' : 'Turn the TV on');
@@ -221,14 +221,14 @@ export class FlatwhiteTvCard extends HTMLElement {
     const input = n.volume as HTMLInputElement;
     const dragging = this.root.activeElement === input || input.matches(':active');
     if (!dragging) input.value = String(volume);
-    n.volumeLabel.textContent = `${dragging ? input.value : volume}%`;
+    setText(n.volumeLabel, `${dragging ? input.value : volume}%`);
     input.disabled = !on || !connected(this.data);
     const muted = !!a.is_volume_muted;
-    n.mute.replaceChildren(icon(muted ? 'mdi:volume-off' : 'mdi:volume-high'));
+    setChildren(n.mute, String(muted), () => [icon(muted ? 'mdi:volume-off' : 'mdi:volume-high')]);
     n.mute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
     (n.mute as HTMLButtonElement).disabled = !on || this.busy;
     const playing = state === 'playing';
-    n.play.replaceChildren(icon(playing ? 'mdi:pause' : 'mdi:play'));
+    setChildren(n.play, String(playing), () => [icon(playing ? 'mdi:pause' : 'mdi:play')]);
     n.play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     (n.play as HTMLButtonElement).disabled = !on || this.busy;
 

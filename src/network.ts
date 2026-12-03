@@ -1,5 +1,5 @@
 import { speedtestReading } from './speedtest';
-import { el, icon, moreInfo, type Hass, type Entity } from './types';
+import { el, icon, moreInfo, setText, type Hass, type Entity } from './types';
 import css from './network.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -194,7 +194,7 @@ export class FlatwhiteNetworkCard extends HTMLElement {
     if (!this.nodes.card || !this.data) return;
     const n = this.nodes;
     const locale = this.data.locale?.language || navigator.language;
-    n.name.textContent = this.config.name || 'Network';
+    setText(n.name, this.config.name || 'Network');
 
     // Internet.
     const ping = this.s(this.config.ping);
@@ -205,9 +205,9 @@ export class FlatwhiteNetworkCard extends HTMLElement {
     const known = !!ping && !['unavailable', 'unknown'].includes(ping.state);
     n.status.hidden = !ping;
     n.card.dataset.internet = known ? (up ? 'up' : 'down') : 'unknown';
-    n.statusText.textContent = !known ? 'Checking…' : up
+    setText(n.statusText, !known ? 'Checking…' : up
       ? ['Online', Number.isFinite(rtt) ? `${Math.round(rtt)} ms` : '', Number.isFinite(loss) && loss > 0 ? `${Math.round(loss)}% loss` : ''].filter(Boolean).join(' · ')
-      : 'Internet down';
+      : 'Internet down');
 
     // Speed.
     const sp = this.config.speedtest;
@@ -216,14 +216,14 @@ export class FlatwhiteNetworkCard extends HTMLElement {
     let last = 0;
     for (const key of ['download', 'upload', 'ping'] as const) {
       const e = this.s(`sensor.${sp}_${key}`);
-      n[`${key}Value`].textContent = speedtestReading(key, e?.state);
+      setText(n[`${key}Value`], speedtestReading(key, e?.state));
       const t = new Date(e?.last_changed ?? '').getTime();
       if (Number.isFinite(t)) last = Math.max(last, t);
     }
     if (this.testing && last > this.testing) this.testing = 0;
-    n.run.textContent = this.testing ? 'Testing…' : 'Run test';
+    setText(n.run, this.testing ? 'Testing…' : 'Run test');
     (n.run as HTMLButtonElement).disabled = !!this.testing;
-    n.speedWhen.textContent = last ? `Speed test · ${new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(last))}` : 'Speed test · waiting for the first run';
+    setText(n.speedWhen, last ? `Speed test · ${new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(last))}` : 'Speed test · waiting for the first run');
 
     // Ad blocking.
     const dp = this.config.dns;
@@ -234,10 +234,10 @@ export class FlatwhiteNetworkCard extends HTMLElement {
       const total = Number(this.s(`sensor.${dp}_total_queries`)?.state);
       const blocked = Number(this.s(`sensor.${dp}_blocked_queries`)?.state);
       const fmt = new Intl.NumberFormat(locale);
-      n.dnsTitle.textContent = on ? 'Ad blocking on' : sw.state === 'off' ? 'Ad blocking paused' : 'Ad blocking';
-      n.dnsSub.textContent = Number.isFinite(blocked) && Number.isFinite(total) && total > 0
+      setText(n.dnsTitle, on ? 'Ad blocking on' : sw.state === 'off' ? 'Ad blocking paused' : 'Ad blocking');
+      setText(n.dnsSub, Number.isFinite(blocked) && Number.isFinite(total) && total > 0
         ? `${fmt.format(blocked)} blocked in 24h · ${Math.round((blocked / total) * 100)}%`
-        : 'Technitium';
+        : 'Technitium');
       n.dns.classList.toggle('off', !on);
       n.toggle.classList.toggle('on', on);
       n.toggle.setAttribute('aria-checked', String(on));
@@ -266,12 +266,12 @@ export class FlatwhiteNetworkCard extends HTMLElement {
       if (!noExpiry && Number.isFinite(days) && days <= 0) { sub = 'Key expired'; warn = true; }
       else if (!noExpiry && Number.isFinite(days) && days <= KEY_WARN_DAYS) { sub += ` · key expires in ${days} day${days === 1 ? '' : 's'}`; warn = true; }
       else if (update && isOn) sub = 'Update available';
-      r.sub.textContent = sub;
+      setText(r.sub, sub);
       r.row.classList.toggle('on', isOn);
       r.row.classList.toggle('warn', warn);
       r.dot.title = isOn ? 'Online' : 'Offline';
     }
     n.tailscale.hidden = !shown;
-    n.tsSummary.textContent = shown ? `${online} of ${shown} online` : '';
+    setText(n.tsSummary, shown ? `${online} of ${shown} online` : '');
   }
 }

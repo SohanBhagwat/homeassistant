@@ -1,4 +1,4 @@
-import { el, icon, connected, emitError, moreInfo, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, moreInfo, setChildren, setText, type Hass, type Entity } from './types';
 import css from './printer.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
@@ -198,7 +198,7 @@ export class FlatwhitePrinterCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -228,9 +228,9 @@ export class FlatwhitePrinterCard extends HTMLElement {
     const locale = this.data.locale?.language || navigator.language;
 
     n.card.dataset.state = status;
-    n.name.textContent = this.config.name || this.st('printer_name') || 'Printer';
+    setText(n.name, this.config.name || this.st('printer_name') || 'Printer');
     const label = STATUS[status] ?? words(status);
-    n.status.textContent = [online ? label : 'Offline', hasTask && status !== 'idle' ? task : ''].filter(Boolean).join(' · ');
+    setText(n.status, [online ? label : 'Offline', hasTask && status !== 'idle' ? task : ''].filter(Boolean).join(' · '));
 
     let detail = '';
     if (active && status !== 'pause') {
@@ -242,11 +242,11 @@ export class FlatwhitePrinterCard extends HTMLElement {
     else if (status === 'finish' && !Number.isNaN(end.getTime())) detail = `Finished at ${new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(end)}`;
     else if (status === 'finish') detail = 'Ready for the next print';
     else if (online) detail = 'Ready to print';
-    n.detail.textContent = detail;
+    setText(n.detail, detail);
     n.detail.hidden = !detail;
 
     const hms = this.e('binary_sensor', 'hms_errors')?.state === 'on' || this.e('binary_sensor', 'print_error')?.state === 'on';
-    n.chip.textContent = hms ? 'Needs attention' : online ? '' : 'Offline';
+    setText(n.chip, hms ? 'Needs attention' : online ? '' : 'Offline');
     n.chip.hidden = !n.chip.textContent;
     n.chip.classList.toggle('warn', hms);
 
@@ -268,7 +268,7 @@ export class FlatwhitePrinterCard extends HTMLElement {
     img.hidden = !pic;
     n.stage.classList.toggle('camera', useCamera);
     n.stage.hidden = !pic;
-    n.badge.textContent = useCamera ? 'Live' : pic && active ? 'Model' : '';
+    setText(n.badge, useCamera ? 'Live' : pic && active ? 'Model' : '');
     n.badge.hidden = !n.badge.textContent;
     n.stage.setAttribute('aria-label', useCamera ? 'Camera. Tap to show the model' : 'Model preview');
     (n.stage as HTMLButtonElement).disabled = !active;
@@ -277,15 +277,15 @@ export class FlatwhitePrinterCard extends HTMLElement {
     const showProgress = active || status === 'finish';
     n.progress.hidden = !showProgress;
     n.fill.style.width = `${status === 'finish' ? 100 : progress}%`;
-    n.pct.textContent = `${Math.round(status === 'finish' ? 100 : progress)}%`;
-    n.layers.textContent = Number.isFinite(layer) && Number.isFinite(layers) && layers > 0 ? `Layer ${layer} of ${layers}` : '';
+    setText(n.pct, `${Math.round(status === 'finish' ? 100 : progress)}%`);
+    setText(n.layers, Number.isFinite(layer) && Number.isFinite(layers) && layers > 0 ? `Layer ${layer} of ${layers}` : '');
 
     // Temperatures.
     for (const key of ['nozzle', 'bed'] as const) {
       const now = Number(this.st(`${key}_temperature`));
       const target = Number(this.st(`${key}_target_temperature`));
-      n[`${key}Value`].textContent = Number.isFinite(now) ? `${Math.round(now)}°` : '–';
-      n[`${key}Target`].textContent = Number.isFinite(target) && target > 0 ? `→ ${Math.round(target)}°` : '';
+      setText(n[`${key}Value`], Number.isFinite(now) ? `${Math.round(now)}°` : '–');
+      setText(n[`${key}Target`], Number.isFinite(target) && target > 0 ? `→ ${Math.round(target)}°` : '');
       n[`${key}Value`].parentElement!.parentElement!.classList.toggle('heating', Number.isFinite(target) && target > 0);
     }
 
@@ -322,13 +322,13 @@ export class FlatwhitePrinterCard extends HTMLElement {
     const canPause = !!this.e('button', 'pause_printing') || !!this.e('button', 'resume_printing');
     n.pause.parentElement!.hidden = !canPause || !active;
     const paused = status === 'pause';
-    n.pause.replaceChildren(icon(paused ? 'mdi:play' : 'mdi:pause'));
-    n.pause.parentElement!.querySelector('.action-label')!.textContent = paused ? 'Resume' : 'Pause';
+    setChildren(n.pause, String(paused), () => [icon(paused ? 'mdi:play' : 'mdi:pause')]);
+    setText(n.pause.parentElement!.querySelector('.action-label')!, paused ? 'Resume' : 'Pause');
     (n.pause as HTMLButtonElement).disabled = !live || this.busy;
     const confirming = Date.now() - this.confirmStop < CONFIRM_MS;
     n.stop.parentElement!.hidden = !this.e('button', 'stop_printing') || !active;
     n.stop.classList.toggle('confirm', confirming);
-    n.stop.parentElement!.querySelector('.action-label')!.textContent = confirming ? 'Tap again' : 'Stop';
+    setText(n.stop.parentElement!.querySelector('.action-label')!, confirming ? 'Tap again' : 'Stop');
     (n.stop as HTMLButtonElement).disabled = !live || this.busy;
   }
 }

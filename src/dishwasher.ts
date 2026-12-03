@@ -1,4 +1,4 @@
-import { el, icon, connected, emitError, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, setChildren, setText, type Hass, type Entity } from './types';
 import css from './dishwasher.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
@@ -177,7 +177,7 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -194,10 +194,10 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     const remote = this.e('binary_sensor', 'remote_start')?.state === 'on';
     const active = this.e('select', 'active_program')?.state;
 
-    n.name.textContent = this.config.name || 'Dishwasher';
+    setText(n.name, this.config.name || 'Dishwasher');
     n.card.dataset.state = op;
-    n.status.textContent = [STATE[op] ?? (op === 'unavailable' ? 'Unavailable' : op),
-      running && active && active !== 'unknown' ? programName(active) : ''].filter(Boolean).join(' · ');
+    setText(n.status, [STATE[op] ?? (op === 'unavailable' ? 'Unavailable' : op),
+      running && active && active !== 'unknown' ? programName(active) : ''].filter(Boolean).join(' · '));
 
     let detail = '';
     if (running && !Number.isNaN(finish.getTime())) {
@@ -206,17 +206,17 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
       detail = `${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`} left · done at ${at}`;
     } else if (op === 'finished') detail = 'Ready to unload';
     else if (!running && !remote && op !== 'unavailable') detail = 'Turn on Remote Start on the dishwasher to start it from here';
-    n.detail.textContent = detail;
+    setText(n.detail, detail);
     n.detail.hidden = !detail;
 
     const pct = Number.isNaN(progress) ? 0 : progress;
     n.ring.style.setProperty('--p', String(pct));
     n.ring.classList.toggle('show-percent', running && !Number.isNaN(progress));
     n.ring.hidden = !running && op !== 'finished';
-    n.percent.textContent = `${Math.round(pct)}%`;
+    setText(n.percent, `${Math.round(pct)}%`);
     n.ring.setAttribute('aria-label', running ? `${Math.round(pct)}% done` : STATE[op] ?? op);
 
-    n.door.textContent = door === 'open' ? 'Door open' : door === 'locked' ? 'Locked' : door === 'closed' ? 'Door closed' : '';
+    setText(n.door, door === 'open' ? 'Door open' : door === 'locked' ? 'Locked' : door === 'closed' ? 'Door closed' : '');
     n.door.hidden = !n.door.textContent;
     n.door.classList.toggle('warn', door === 'open');
 
@@ -254,12 +254,14 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     }
 
     const startBtn = n.start as HTMLButtonElement;
-    startBtn.replaceChildren(icon(running ? 'mdi:progress-clock' : 'mdi:play'), el('span', '', running ? (op === 'pause' ? 'Paused' : 'Running') : 'Start'));
+    const startLabel = running ? (op === 'pause' ? 'Paused' : 'Running') : 'Start';
+    setChildren(startBtn, startLabel, () => [icon(running ? 'mdi:progress-clock' : 'mdi:play'), el('span', '', startLabel)]);
     startBtn.disabled = running || this.busy || !live || !remote || door === 'open' || op === 'unavailable';
 
     const confirming = Date.now() - this.confirmStop < CONFIRM_MS;
     const stopBtn = n.stop as HTMLButtonElement;
-    stopBtn.replaceChildren(icon('mdi:stop'), el('span', '', confirming ? 'Tap to stop' : 'Stop'));
+    const stopLabel = confirming ? 'Tap to stop' : 'Stop';
+    setChildren(stopBtn, stopLabel, () => [icon('mdi:stop'), el('span', '', stopLabel)]);
     stopBtn.classList.toggle('confirm', confirming);
     stopBtn.disabled = !running || this.busy || !live;
   }

@@ -321,3 +321,89 @@ describe('ScrollGuard on a page', async () => {
     guard.stop();
   });
 });
+
+describe('Appliance cards: an identical update changes no DOM node', async () => {
+  const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => [entity_id, { entity_id, state, attributes, last_changed: '2026-12-03T09:00:00Z' }] as const;
+  /** Mounts a card, gives it `states`, and counts what a second identical update changes. */
+  const identical = async (cls: CustomElementConstructor, config: object, states: ReturnType<typeof ent>[]) => {
+    const card = mount<any>(cls);
+    card.setConfig(config);
+    document.body.append(card);
+    const hass = { states: Object.fromEntries(states), locale: { language: 'en-IE' }, user: { is_admin: false }, connection: { connected: true }, callService: async () => undefined, callWS: async () => [] };
+    card.hass = hass;
+    await settle();
+    card.hass = again(hass);
+    await settle();
+    const root = card.shadowRoot as ShadowRoot;
+    expect(root.childNodes.length).toBeGreaterThan(0);
+    return domChanges(root, () => { card.hass = again(hass); });
+  };
+
+  test('TV', async () => {
+    const { FlatwhiteTvCard } = await import('../src/tv');
+    expect(await identical(FlatwhiteTvCard, { entity: 'media_player.tv' }, [
+      ent('media_player.tv', 'playing', { volume_level: 0.2, is_volume_muted: false, source: 'Netflix', source_list: ['Netflix', 'YouTube', 'HDMI 1'], media_title: 'Show' }),
+    ])).toBe(0);
+  });
+  test('Dishwasher', async () => {
+    const { FlatwhiteDishwasherCard } = await import('../src/dishwasher');
+    expect(await identical(FlatwhiteDishwasherCard, { prefix: 'dw' }, [
+      ent('sensor.dw_operation_state', 'run'), ent('sensor.dw_program_progress', '40'), ent('sensor.dw_program_finish_time', new Date(Date.now() + 3600000).toISOString()),
+      ent('sensor.dw_door', 'closed'), ent('binary_sensor.dw_remote_start', 'on'), ent('select.dw_active_program', 'eco_50'),
+      ent('select.dw_selected_program', 'eco_50', { options: ['eco_50', 'auto_2', 'quick_45'] }),
+    ])).toBe(0);
+  });
+  test('Network', async () => {
+    const { FlatwhiteNetworkCard } = await import('../src/network');
+    expect(await identical(FlatwhiteNetworkCard, { ping: 'binary_sensor.one', speedtest: 'speedtest', dns: 'home_dns', devices: [{ prefix: 'laptop', name: 'Laptop' }] }, [
+      ent('binary_sensor.one', 'on'), ent('sensor.one_round_trip_time_average', '12'), ent('sensor.one_packet_loss', '0'),
+      ent('sensor.speedtest_download', '500'), ent('sensor.speedtest_upload', '50'), ent('sensor.speedtest_ping', '9'),
+      ent('switch.home_dns_enable_ad_blocking', 'on'), ent('sensor.home_dns_total_queries', '1000'), ent('sensor.home_dns_blocked_queries', '120'),
+      ent('sensor.laptop_last_seen', new Date(Date.now() - 3600000).toISOString()),
+    ])).toBe(0);
+  });
+  test('Tesla', async () => {
+    const { FlatwhiteTeslaCard } = await import('../src/tesla');
+    expect(await identical(FlatwhiteTeslaCard, { prefix: 'car' }, [
+      ent('sensor.car_battery_level', '64'), ent('sensor.car_battery_range', '310', { unit_of_measurement: 'km' }), ent('number.car_charge_limit', '80'),
+      ent('sensor.car_charging', 'charging'), ent('sensor.car_charger_power', '7'), ent('binary_sensor.car_status', 'on'), ent('lock.car_lock', 'locked'),
+      ent('switch.car_sentry_mode', 'off'), ent('device_tracker.car_location', 'home'), ent('sensor.car_inside_temperature', '18'), ent('sensor.car_outside_temperature', '6'),
+    ])).toBe(0);
+  });
+  test('Vacuum', async () => {
+    const { FlatwhiteVacuumCard } = await import('../src/vacuum');
+    expect(await identical(FlatwhiteVacuumCard, { entity: 'vacuum.robo' }, [
+      ent('vacuum.robo', 'cleaning', { battery_level: 80 }), ent('sensor.robo_current_room', 'Kitchen'), ent('sensor.robo_cleaned_area', '12'), ent('sensor.robo_cleaning_time', '15'),
+      ent('select.robo_cleaning_mode', 'sweeping', { options: ['sweeping', 'mopping', 'sweeping_and_mopping'] }),
+      ent('select.robo_suction_level', 'strong', { options: ['quiet', 'standard', 'strong', 'turbo'] }),
+    ])).toBe(0);
+  });
+  test('3D printer', async () => {
+    const { FlatwhitePrinterCard } = await import('../src/printer');
+    expect(await identical(FlatwhitePrinterCard, { prefix: 'p1s' }, [
+      ent('sensor.p1s_print_status', 'running'), ent('sensor.p1s_current_stage', 'printing'), ent('sensor.p1s_task_name', 'Benchy'), ent('sensor.p1s_print_progress', '42'),
+      ent('sensor.p1s_current_layer', '20'), ent('sensor.p1s_total_layer_count', '120'), ent('sensor.p1s_remaining_time', '1.5'),
+      ent('sensor.p1s_nozzle_temperature', '220'), ent('sensor.p1s_nozzle_target_temperature', '220'), ent('sensor.p1s_bed_temperature', '60'),
+      ent('image.p1s_cover_image', 'ok', { entity_picture: '/api/image/cover' }), ent('light.p1s_chamber_light', 'on'),
+      ent('sensor.p1s_ams_1_tray_1', 'PLA', { color: '#ff0000ff', active: true, remain: 80, name: 'Bambu PLA' }),
+    ])).toBe(0);
+  });
+  test('La Marzocco', async () => {
+    const { FlatwhiteCoffeeCard } = await import('../src/coffee');
+    expect(await identical(FlatwhiteCoffeeCard, { entity: 'switch.micra' }, [ent('switch.micra', 'on')])).toBe(0);
+  });
+});
+
+describe('bindPhoto', async () => {
+  const { bindPhoto } = await import('../src/photos');
+  test("reserve: the fallback takes a known photo's box while it loads", () => {
+    localStorage.setItem('flatwhite-photo-ratios', JSON.stringify({ '/p/car.webp': 2.5 }));
+    const img = document.createElement('img'), fallback = document.createElement('span');
+    bindPhoto(img, '/p/car.webp', fallback, { reserve: true });
+    expect(fallback.style.aspectRatio).toMatch(/^2.5( \/ 1)?$/);
+    expect(fallback.style.height).toBe('auto');
+    const other = document.createElement('span');
+    bindPhoto(document.createElement('img'), '/p/car.webp', other);
+    expect(other.style.aspectRatio).toBe('');
+  });
+});
