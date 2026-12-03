@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "build": "bun build src/index.ts --outfile dist/flatwhite-home.js --minify --target browser",
-    "check": "tsc -p . --noEmit"
+    "check": "tsc -p . --noEmit",
+    "test": "TZ=Europe/Dublin bun test"
   },
   "devDependencies": {
     "typescript": "^5.6.0"
