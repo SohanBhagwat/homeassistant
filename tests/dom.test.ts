@@ -94,11 +94,13 @@ const again = <T extends object>(hass: T): T => ({ ...hass, states: { ...(hass a
 /** The very same nodes, in order (toEqual would walk the whole DOM). */
 const same = (now: ArrayLike<Node>, before: Node[]) => now.length === before.length && before.every((b, i) => now[i] === b);
 const tags = new Map<CustomElementConstructor, string>();
-/** A new card of `cls`, defined under a test tag the first time. */
-function mount<T extends HTMLElement>(cls: CustomElementConstructor): T {
-  if (!tags.has(cls)) { tags.set(cls, `fw-test-${tags.size + 1}`); customElements.define(tags.get(cls)!, cls); }
-  return document.createElement(tags.get(cls)!) as T;
+/** Defines a card class once, under `tag` or a test tag. */
+function define(cls: CustomElementConstructor, tag = `fw-test-${tags.size + 1}`) {
+  if (!tags.has(cls)) { tags.set(cls, tag); customElements.define(tag, cls); }
+  return tags.get(cls)!;
 }
+/** A new card of `cls`. */
+function mount<T extends HTMLElement>(cls: CustomElementConstructor): T { return document.createElement(define(cls)) as T; }
 
 describe('Electricity card: an identical update changes no DOM node', async () => {
   const { FlatwhiteEnergyCard } = await import('../src/energy');
@@ -209,5 +211,59 @@ describe('Weather card: an identical update changes no DOM node', async () => {
     card.hass = makeHass(12.2);
     expect(root.querySelector('.temp')?.textContent).toBe('12°');
     expect(same(root.querySelectorAll('.day, .hour, .fact'), rows)).toBe(true);
+  });
+});
+
+describe('Home card: an identical update changes no DOM node', async () => {
+  const { FlatwhiteHomeCard } = await import('../src/home');
+  const { FlatwhiteWeatherCard } = await import('../src/weather');
+  // The home card creates its sub-cards with `new`, so they need a definition.
+  define(FlatwhiteWeatherCard);
+  const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
+  const makeHass = (kitchen = 'on') => ({
+    states: Object.fromEntries([
+      ent('light.kitchen', kitchen, { brightness: 128, supported_color_modes: ['brightness'] }),
+      ent('light.sofa', 'off', { supported_color_modes: ['onoff'] }),
+      ent('media_player.living', 'playing', { media_title: 'Song', media_artist: 'Band', volume_level: 0.3, supported_features: 16 | 32 | 1 | 4 }),
+      ent('weather.home', 'rainy', { temperature: 9, temperature_unit: '°C' }),
+    ].map(e => [e.entity_id, e])),
+    user: { name: 'Sam Tester', is_admin: false }, locale: { language: 'en-IE' }, themes: { darkMode: false }, connection: { connected: true },
+    callService: async () => undefined, callWS: async () => ({}),
+  });
+  const config = {
+    discover: false, weather: 'weather.home',
+    rooms: [{ id: 'kitchen', name: 'Kitchen', icon: 'mdi:silverware' }, { id: 'living', name: 'Living room', icon: 'mdi:sofa' }],
+    lights: [{ entity: 'light.kitchen', name: 'Kitchen', room: 'kitchen' }, { entity: 'light.sofa', name: 'Sofa', room: 'living' }],
+    media: [{ entity: 'media_player.living', name: 'Living', room: 'living' }],
+  };
+  const setup = async () => {
+    const card = mount<any>(FlatwhiteHomeCard);
+    card.setConfig(config);
+    document.body.append(card);
+    const hass = makeHass();
+    card.hass = hass;
+    await settle();
+    return { card, hass, root: card.shadowRoot as ShadowRoot };
+  };
+
+  test('overview', async () => {
+    const { card, hass, root } = await setup();
+    expect(root.querySelectorAll('.room-row').length).toBe(2);
+    expect(root.querySelector('.media-card')).not.toBeNull();
+    expect(root.querySelector('.weather-temperature')?.textContent).toBe('9°C');
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('a room page', async () => {
+    const { card, hass, root } = await setup();
+    (root.querySelector('.room-open') as HTMLElement).click();
+    await settle();
+    expect(root.querySelector('.light-tile, [class*=light]')).not.toBeNull();
+    expect(domChanges(root, () => { card.hass = again(hass); })).toBe(0);
+  });
+  test('a light turning off changes its texts, not the page', async () => {
+    const { card, root } = await setup();
+    const rows = Array.from(root.querySelectorAll('.room-row, article'));
+    card.hass = makeHass('off');
+    expect(same(root.querySelectorAll('.room-row, article'), rows)).toBe(true);
   });
 });
