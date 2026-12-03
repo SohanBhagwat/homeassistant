@@ -257,6 +257,31 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 }
 .room-count:empty { display: none; }
 
+/* ---------- Customise mode ---------- */
+.customise-bar {
+  position: sticky; top: 12px; z-index: 20; display: flex; align-items: center; gap: 10px; margin: 0 4px 22px; padding: 7px 7px 7px 20px; border-radius: 999px;
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--rim-low), 0 18px 40px -18px var(--drop);
+}
+.customise-title { font-size: 16px; font-weight: 700; }
+.customise-status { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customise-status.error { color: var(--danger); font-weight: 600; white-space: normal; }
+.customise-action { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; font-size: 15px; font-weight: 600; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.customise-action.primary { background: var(--primary); color: var(--primary-fg); box-shadow: none; }
+@media (hover: hover) { .customise-action:hover:not(:disabled) { filter: brightness(1.06); } }
+/* Device controls don't react while customising (taps are also swallowed in script). */
+.home[data-customising] input[type=range] { pointer-events: none; }
+.customise-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .35); }
+.customise-sheet {
+  width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px; border-radius: 28px; color: var(--fg);
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--rim-low), 0 30px 80px -20px var(--drop);
+}
+.customise-sheet h2 { margin: 0 0 8px; font-size: 20px; }
+.customise-sheet p { margin: 0 0 14px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.customise-yaml { margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow: auto; max-height: 40dvh; user-select: text; }
+.customise-sheet-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
 /* ---------- Responsive (by available width, not device) ---------- */
 @container (max-width: 1060px) {
   .bento > * { grid-column: span 6; }
@@ -277,6 +302,10 @@ main > :has(+ .dock) { margin-bottom: 30px; }
   .rail-divider { width: 1px; height: 22px; margin: 0 2px; }
   .theme-button { width: 38px; height: 38px; }
   .swatch { width: 30px; height: 30px; }
+  .customise-bar { top: 8px; padding-left: 16px; gap: 8px; flex-wrap: wrap; border-radius: 26px; }
+  .customise-status:empty { display: none; }
+  .customise-title { flex: 1; }
+  .customise-status { order: 1; flex-basis: 100%; }
   .lights-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .dock { bottom: 16px; }
 }
