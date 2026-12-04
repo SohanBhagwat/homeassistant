@@ -1,6 +1,6 @@
 {
   "name": "flatwhite-ha",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Flatwhite: a Liquid Glass dashboard for Home Assistant.",
   "private": true,
   "type": "module",
