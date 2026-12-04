@@ -91,7 +91,10 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     this.nodes.name = el('h2');
     this.nodes.status = el('p', 'status');
     this.nodes.detail = el('p', 'detail');
-    titles.append(this.nodes.name, this.nodes.status, this.nodes.detail);
+    this.nodes.salt = el('p', 'supply-warning');
+    this.nodes.rinseAid = el('p', 'supply-warning');
+    this.nodes.salt.hidden = this.nodes.rinseAid.hidden = true;
+    titles.append(this.nodes.name, this.nodes.status, this.nodes.detail, this.nodes.salt, this.nodes.rinseAid);
     this.nodes.door = el('span', 'chip');
     const product = el('img', 'product');
     const glyph = el('span', 'product-fallback');
@@ -208,6 +211,19 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     else if (!running && !remote && op !== 'unavailable') detail = 'Turn on Remote Start on the dishwasher to start it from here';
     setText(n.detail, detail);
     n.detail.hidden = !detail;
+
+    // Home Connect reports refill warnings as enum event sensors (present / confirmed / off).
+    for (const [node, suffixes, label] of [
+      [n.salt, ['salt_nearly_empty', 'salt_lack', 'program_blocked_salt_lack'], 'Salt'],
+      [n.rinseAid, ['rinse_aid_nearly_empty', 'rinse_aid_lack'], 'Rinse aid'],
+    ] as const) {
+      const states = suffixes.map(suffix => this.e('sensor', suffix)?.state).filter((state): state is string => state !== undefined);
+      const active = states.some(state => state === 'present' || state === 'confirmed');
+      const unknown = states.some(state => !['present', 'confirmed', 'off'].includes(state));
+      const message = active ? `${label} needs refilling` : unknown ? `${label} status unavailable` : '';
+      setText(node, message);
+      node.hidden = !message;
+    }
 
     const pct = Number.isNaN(progress) ? 0 : progress;
     n.ring.style.setProperty('--p', String(pct));
