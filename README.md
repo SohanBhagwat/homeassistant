@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=b9814a&label=release" alt="Latest release"></a>
-  <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-custom-41BDF5?style=for-the-badge" alt="HACS custom repository"></a>
-  <img src="https://img.shields.io/badge/Home%20Assistant-dashboard-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant dashboard">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=6b5b4e" alt="MIT license"></a>
-  <a href="https://buymeacoffee.com/flatwhiteflow"><img src="https://img.shields.io/badge/Buy%20me%20a%20flat%20white-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a flat white"></a>
+  <a href="../../releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/release-dark.svg"><img src="docs/badges/release-light.svg" alt="Latest release" height="30"></picture></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/hacs-dark.svg"><img src="docs/badges/hacs-light.svg" alt="Install with HACS" height="30"></picture></a>
+  <a href="https://www.home-assistant.io"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/home-assistant-dark.svg"><img src="docs/badges/home-assistant-light.svg" alt="Home Assistant" height="30"></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/license-dark.svg"><img src="docs/badges/license-light.svg" alt="MIT license" height="30"></picture></a>
+  <a href="https://buymeacoffee.com/flatwhiteflow"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/coffee-dark.svg"><img src="docs/badges/coffee-light.svg" alt="Buy me a flat white" height="30"></picture></a>
 </p>
 
 <table>
