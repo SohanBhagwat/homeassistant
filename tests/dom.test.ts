@@ -508,3 +508,27 @@ describe('TV photo', async () => {
     expect(photo.style.aspectRatio).toMatch(/^1.6( \/ 1)?$/);
   });
 });
+
+describe('Dishwasher refill warnings', async () => {
+  const {FlatwhiteDishwasherCard} = await import('../src/dishwasher');
+  test('shows each refill or unavailable state independently and clears normal states', () => {
+    const card = mount<any>(FlatwhiteDishwasherCard);
+    card.setConfig({prefix:'dishwasher'});
+    document.body.append(card);
+    const states:any = {
+      'binary_sensor.dishwasher_salt_low':{state:'on',attributes:{}},
+      'binary_sensor.dishwasher_rinse_aid_low':{state:'unavailable',attributes:{}},
+    };
+    const hass={states,connection:{connected:true},callService:async()=>undefined};
+    card.hass=hass;
+    const root=card.shadowRoot as ShadowRoot;
+    const warnings=()=>[...root.querySelectorAll<HTMLElement>('.supply-warning')];
+    expect(warnings().map(n=>n.textContent)).toEqual(['Aggiungere sale','Stato brillantante non disponibile']);
+    expect(warnings().every(n=>!n.hidden)).toBe(true);
+    states['binary_sensor.dishwasher_salt_low']={state:'off',attributes:{}};
+    states['binary_sensor.dishwasher_rinse_aid_low']={state:'on',attributes:{}};
+    card.hass={...hass,states:{...states}};
+    expect(warnings()[0].hidden).toBe(true);
+    expect(warnings()[1].textContent).toBe('Aggiungere brillantante');
+  });
+});

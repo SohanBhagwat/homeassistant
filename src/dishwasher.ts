@@ -91,7 +91,10 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     this.nodes.name = el('h2');
     this.nodes.status = el('p', 'status');
     this.nodes.detail = el('p', 'detail');
-    titles.append(this.nodes.name, this.nodes.status, this.nodes.detail);
+    this.nodes.salt = el('p', 'supply-warning');
+    this.nodes.rinseAid = el('p', 'supply-warning');
+    this.nodes.salt.hidden = this.nodes.rinseAid.hidden = true;
+    titles.append(this.nodes.name, this.nodes.status, this.nodes.detail, this.nodes.salt, this.nodes.rinseAid);
     this.nodes.door = el('span', 'chip');
     const product = el('img', 'product');
     const glyph = el('span', 'product-fallback');
@@ -208,6 +211,14 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     else if (!running && !remote && op !== 'unavailable') detail = 'Turn on Remote Start on the dishwasher to start it from here';
     setText(n.detail, detail);
     n.detail.hidden = !detail;
+
+    // These optional Home Assistant binary sensors are on when a refill is needed.
+    for (const [node, suffix, label] of [[n.salt, 'salt_low', 'sale'], [n.rinseAid, 'rinse_aid_low', 'brillantante']] as const) {
+      const state = this.e('binary_sensor', suffix)?.state;
+      const message = state === 'on' ? `Aggiungere ${label}` : state && state !== 'off' ? `Stato ${label} non disponibile` : '';
+      setText(node, message);
+      node.hidden = !message;
+    }
 
     const pct = Number.isNaN(progress) ? 0 : progress;
     n.ring.style.setProperty('--p', String(pct));
