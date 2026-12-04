@@ -511,24 +511,30 @@ describe('TV photo', async () => {
 
 describe('Dishwasher refill warnings', async () => {
   const {FlatwhiteDishwasherCard} = await import('../src/dishwasher');
-  test('shows each refill or unavailable state independently and clears normal states', () => {
+  test('uses optional Home Connect events and updates both warnings independently', () => {
     const card = mount<any>(FlatwhiteDishwasherCard);
-    card.setConfig({prefix:'dishwasher'});
+    card.setConfig({prefix:'kitchen'});
     document.body.append(card);
     const states:any = {
-      'binary_sensor.dishwasher_salt_low':{state:'on',attributes:{}},
-      'binary_sensor.dishwasher_rinse_aid_low':{state:'unavailable',attributes:{}},
+      'sensor.kitchen_salt_nearly_empty':{state:'present',attributes:{}},
+      'sensor.kitchen_rinse_aid_nearly_empty':{state:'unavailable',attributes:{}},
     };
     const hass={states,connection:{connected:true},callService:async()=>undefined};
     card.hass=hass;
     const root=card.shadowRoot as ShadowRoot;
     const warnings=()=>[...root.querySelectorAll<HTMLElement>('.supply-warning')];
-    expect(warnings().map(n=>n.textContent)).toEqual(['Aggiungere sale','Stato brillantante non disponibile']);
-    expect(warnings().every(n=>!n.hidden)).toBe(true);
-    states['binary_sensor.dishwasher_salt_low']={state:'off',attributes:{}};
-    states['binary_sensor.dishwasher_rinse_aid_low']={state:'on',attributes:{}};
+    expect(warnings().map(n=>n.textContent)).toEqual(['Salt needs refilling','Rinse aid status unavailable']);
+    states['sensor.kitchen_salt_nearly_empty']={state:'off',attributes:{}};
+    states['sensor.kitchen_rinse_aid_nearly_empty']={state:'confirmed',attributes:{}};
     card.hass={...hass,states:{...states}};
     expect(warnings()[0].hidden).toBe(true);
-    expect(warnings()[1].textContent).toBe('Aggiungere brillantante');
+    expect(warnings()[1].textContent).toBe('Rinse aid needs refilling');
+    states['sensor.kitchen_salt_lack']={state:'present',attributes:{}};
+    states['sensor.kitchen_rinse_aid_nearly_empty']={state:'off',attributes:{}};
+    card.hass={...hass,states:{...states}};
+    expect(warnings()[0].textContent).toBe('Salt needs refilling');
+    expect(warnings()[1].hidden).toBe(true);
+    card.hass={...hass,states:{}};
+    expect(warnings().every(n=>n.hidden)).toBe(true);
   });
 });

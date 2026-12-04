@@ -212,10 +212,15 @@ export class FlatwhiteDishwasherCard extends HTMLElement {
     setText(n.detail, detail);
     n.detail.hidden = !detail;
 
-    // These optional Home Assistant binary sensors are on when a refill is needed.
-    for (const [node, suffix, label] of [[n.salt, 'salt_low', 'sale'], [n.rinseAid, 'rinse_aid_low', 'brillantante']] as const) {
-      const state = this.e('binary_sensor', suffix)?.state;
-      const message = state === 'on' ? `Aggiungere ${label}` : state && state !== 'off' ? `Stato ${label} non disponibile` : '';
+    // Home Connect reports refill warnings as enum event sensors (present / confirmed / off).
+    for (const [node, suffixes, label] of [
+      [n.salt, ['salt_nearly_empty', 'salt_lack', 'program_blocked_salt_lack'], 'Salt'],
+      [n.rinseAid, ['rinse_aid_nearly_empty', 'rinse_aid_lack'], 'Rinse aid'],
+    ] as const) {
+      const states = suffixes.map(suffix => this.e('sensor', suffix)?.state).filter((state): state is string => state !== undefined);
+      const active = states.some(state => state === 'present' || state === 'confirmed');
+      const unknown = states.some(state => !['present', 'confirmed', 'off'].includes(state));
+      const message = active ? `${label} needs refilling` : unknown ? `${label} status unavailable` : '';
       setText(node, message);
       node.hidden = !message;
     }
