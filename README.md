@@ -10,31 +10,33 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/release-dark.svg"><img src="docs/badges/release-light.svg" alt="Latest release" height="30"></picture></a>
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/hacs-dark.svg"><img src="docs/badges/hacs-light.svg" alt="Install with HACS" height="30"></picture></a>
-  <a href="https://www.home-assistant.io"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/home-assistant-dark.svg"><img src="docs/badges/home-assistant-light.svg" alt="Home Assistant" height="30"></picture></a>
-  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/license-dark.svg"><img src="docs/badges/license-light.svg" alt="MIT license" height="30"></picture></a>
-  <a href="https://buymeacoffee.com/flatwhiteflow"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/badges/coffee-dark.svg"><img src="docs/badges/coffee-light.svg" alt="Buy me a flat white" height="30"></picture></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=flat&label=release&labelColor=3a2f27&color=b9814a" alt="Latest release"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin"><img src="https://img.shields.io/badge/HACS-custom-8a7564?style=flat&labelColor=3a2f27" alt="HACS custom repository"></a>
+  <a href="https://www.home-assistant.io"><img src="https://img.shields.io/badge/Home%20Assistant-dashboard-8a7564?style=flat&logo=homeassistant&logoColor=white&labelColor=3a2f27" alt="Home Assistant dashboard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=flat&labelColor=3a2f27&color=8a7564" alt="MIT license"></a>
+  <a href="https://buymeacoffee.com/flatwhiteflow"><img src="https://img.shields.io/badge/buy%20me%20a-flat%20white-e8c48a?style=flat&logo=buymeacoffee&logoColor=white&labelColor=3a2f27" alt="Buy me a flat white"></a>
 </p>
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/dark.webp" alt="Flatwhite in dark mode: warm espresso brown"><br /><sub>Dark mode is warm espresso, not black</sub></td>
-    <td width="50%" align="center"><img src="docs/room.webp" alt="The Living room page in light mode: listening, TV and its lights"><br /><sub>Every room gets its own page</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/overview-dark.webp" alt="The overview in dark mode: greeting, live capsules and the weather"><br /><sub>Dark mode is warm espresso, not black</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/customise.webp" alt="Customise mode: the edit bar, a card's controls and the room pills with eyes"><br /><sub>Customise: drag, hide and rename by touching it</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/appliances-row.webp" alt="Dishwasher, Tesla, robot vacuum and 3D printer cards"><br /><sub>Dishwasher, car, robot vacuum and 3D printer</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/electricity.webp" alt="The Electricity card: a week of usage stacked by night, day and peak rate"><br /><sub>Electricity: a week by rate, peak day and average</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/vacuum.webp" alt="The robot vacuum card with its live map"><br /><sub>Robot vacuum: tap rooms on the map to clean just those</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/tesla.webp" alt="The car card: battery arc, range and controls"><br /><sub>Car: battery, range, climate, sentry and frunk</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/dishwasher.webp" alt="The dishwasher card: programs and options"><br /><sub>Dishwasher: programs, options and finish time</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/printer.webp" alt="The 3D printer card: print, temperatures and AMS filaments"><br /><sub>3D printer: camera, progress and AMS colours</sub></td>
+    <td width="50%" align="center" valign="top"><img src="docs/cards/weather.webp" alt="The weather card: now, the next hours and the week"><br /><sub>Weather: now, the next hours and the week</sub></td>
   </tr>
 </table>
 
-<details>
-<summary>The whole overview</summary>
-
-![The full Flatwhite overview](docs/overview-full.webp)
-
-</details>
-
-<sub>Screenshots use demo data. Product photos aren't included in this repo; add your own (see [Your own photos](#your-own-photos)).</sub>
+<sub>Screenshots from a real home. Product photos aren't included in this repo; add your own (see [Your own photos](#your-own-photos)).</sub>
 
 ## Why Flatwhite
 
