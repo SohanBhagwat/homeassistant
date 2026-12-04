@@ -1,4 +1,4 @@
-import { el, icon, moreInfo, type Hass, type Entity } from './types';
+import { el, icon, moreInfo, setAttr, setChildren, setStyleProp, setText, type Hass, type Entity } from './types';
 import css from './weather.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -159,31 +159,35 @@ export class FlatwhiteWeatherCard extends HTMLElement {
     const now = new Date();
     const cond = e.state;
     const lk = this.look(cond, now);
-    n.glyph.replaceChildren(icon(lk.glyph));
-    n.glyph.style.setProperty('--tint', lk.tint);
-    n.temp.textContent = Number.isFinite(Number(a.temperature)) ? `${Math.round(Number(a.temperature))}°` : '–';
-    n.cond.textContent = WORDS[cond] ?? cond.replace(/-/g, ' ');
+    setChildren(n.glyph, lk.glyph, () => [icon(lk.glyph)]);
+    setStyleProp(n.glyph, '--tint', lk.tint);
+    setText(n.temp, Number.isFinite(Number(a.temperature)) ? `${Math.round(Number(a.temperature))}°` : '–');
+    setText(n.cond, WORDS[cond] ?? cond.replace(/-/g, ' '));
     const today = this.daily[0];
-    n.range.textContent = today ? `H ${Math.round(today.temperature ?? 0)}°  L ${Math.round(today.templow ?? 0)}°` : '';
+    setText(n.range, today ? `H ${Math.round(today.temperature ?? 0)}°  L ${Math.round(today.templow ?? 0)}°` : '');
 
-    // Wind (arrow points where the wind blows to), humidity, UV.
-    const facts: HTMLElement[] = [];
-    if (Number.isFinite(Number(a.wind_speed))) {
-      const f = el('span', 'fact');
-      const arrow = icon('mdi:navigation');
-      arrow.style.transform = `rotate(${(Number(a.wind_bearing) || 0) + 180}deg)`;
-      f.append(arrow, el('span', '', `${Math.round(Number(a.wind_speed))} ${a.wind_speed_unit || 'km/h'}`));
-      f.title = 'Wind';
-      facts.push(f);
-    }
-    if (Number.isFinite(Number(a.humidity))) { const f = el('span', 'fact'); f.append(icon('mdi:water-percent'), el('span', '', `${Math.round(Number(a.humidity))}%`)); f.title = 'Humidity'; facts.push(f); }
-    if (Number.isFinite(Number(a.uv_index))) { const f = el('span', 'fact'); f.append(icon('mdi:sun-wireless-outline'), el('span', '', `UV ${Math.round(Number(a.uv_index))}`)); f.title = 'UV index'; facts.push(f); }
-    n.facts.replaceChildren(...facts);
+    // Wind (arrow points where the wind blows to), humidity, UV. Rebuilt only when one of them changes.
+    const factsKey = JSON.stringify([a.wind_speed, a.wind_bearing, a.wind_speed_unit, a.humidity, a.uv_index]);
+    setChildren(n.facts, factsKey, () => {
+      const facts: HTMLElement[] = [];
+      if (Number.isFinite(Number(a.wind_speed))) {
+        const f = el('span', 'fact');
+        const arrow = icon('mdi:navigation');
+        arrow.style.transform = `rotate(${(Number(a.wind_bearing) || 0) + 180}deg)`;
+        f.append(arrow, el('span', '', `${Math.round(Number(a.wind_speed))} ${a.wind_speed_unit || 'km/h'}`));
+        f.title = 'Wind';
+        facts.push(f);
+      }
+      if (Number.isFinite(Number(a.humidity))) { const f = el('span', 'fact'); f.append(icon('mdi:water-percent'), el('span', '', `${Math.round(Number(a.humidity))}%`)); f.title = 'Humidity'; facts.push(f); }
+      if (Number.isFinite(Number(a.uv_index))) { const f = el('span', 'fact'); f.append(icon('mdi:sun-wireless-outline'), el('span', '', `UV ${Math.round(Number(a.uv_index))}`)); f.title = 'UV index'; facts.push(f); }
+      return facts;
+    });
 
     // Hours: now plus the next 9.
     const hourFmt = new Intl.DateTimeFormat(this.locale, { hour: '2-digit' });
     const upcoming = this.hourly.filter((h) => new Date(h.datetime).getTime() > now.getTime() - 30 * 60000).slice(0, 10);
-    n.hours.replaceChildren(...upcoming.map((h, i) => {
+    const hoursKey = JSON.stringify([this.locale, upcoming.map(h => [h.datetime, this.look(h.condition, new Date(h.datetime)), h.precipitation, h.temperature])]);
+    setChildren(n.hours, hoursKey, () => upcoming.map((h, i) => {
       const when = new Date(h.datetime);
       const cell = el('div', 'hour');
       const l = this.look(h.condition, when);
@@ -201,7 +205,9 @@ export class FlatwhiteWeatherCard extends HTMLElement {
     const span = Math.max(1, hi - lo);
     const dayFmt = new Intl.DateTimeFormat(this.locale, { weekday: 'short' });
     const current = Number(a.temperature);
-    n.days.replaceChildren(...days.map((d, i) => {
+    // The rows change with the forecast; the current temperature only moves today's dot (below).
+    const daysKey = JSON.stringify([this.locale, Number.isFinite(current), days]);
+    setChildren(n.days, daysKey, () => days.map((d, i) => {
       const when = new Date(d.datetime);
       const row = el('div', 'day');
       const l = this.look(d.condition, new Date(when.setHours(12)));
@@ -215,16 +221,18 @@ export class FlatwhiteWeatherCard extends HTMLElement {
       fill.style.background = `linear-gradient(90deg, ${tempColor(low)}, ${tempColor(high)})`;
       bar.append(fill);
       if (i === 0 && Number.isFinite(current)) {
-        const dot = el('span', 'dot');
-        dot.style.left = `${Math.max(0, Math.min(100, ((current - lo) / span) * 100))}%`;
-        dot.title = `Now ${Math.round(current)}°`;
-        bar.append(dot);
+        bar.append(el('span', 'dot'));
       }
       const rain = (d.precipitation ?? 0) >= 0.5 ? `${Math.round(d.precipitation ?? 0)} mm` : '';
       row.append(el('span', 'dname', i === 0 ? 'Today' : dayFmt.format(new Date(d.datetime))), g, el('span', 'drain', rain), el('span', 'dlow', `${Math.round(low)}°`), bar, el('span', 'dhigh', `${Math.round(high)}°`));
       return row;
     }));
+    const dot = n.days.querySelector<HTMLElement>('.dot');
+    if (dot) {
+      setStyleProp(dot, 'left', `${Math.max(0, Math.min(100, ((current - lo) / span) * 100))}%`);
+      setAttr(dot, 'title', `Now ${Math.round(current)}°`);
+    }
     n.days.hidden = !days.length;
-    n.card.setAttribute('aria-label', `Weather: ${n.temp.textContent}${unit.replace('°', '')}, ${n.cond.textContent}`);
+    setAttr(n.card, 'aria-label', `Weather: ${n.temp.textContent}${unit.replace('°', '')}, ${n.cond.textContent}`);
   }
 }

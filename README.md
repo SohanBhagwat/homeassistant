@@ -145,6 +145,19 @@ Each appliance also appears on the room page of the area its device is in. So th
 
 Flatwhite then finds it on its own. ESB data arrives a day or two late, so the card shows the latest day the meter has reported; until the first import it says "No readings yet".
 
+## Customise without YAML
+
+If you're a Home Assistant admin, the pencil in the left rail opens **Customise**. The page stops reacting to device taps, and you can:
+
+- **Rooms:** drag the room pills to reorder them, hide a room with its eye, or tap a room to rename it or change its icon.
+- **Overview cards:** drag a card to move it (or use its Move earlier / Move later buttons), or hide it from the overview with its eye. A hidden card still shows on its room page.
+- **Appliances:** pick which room page shows the coffee machine, TV, dishwasher, car, vacuum, printer, network or energy card, or choose **Overview only**.
+- **Lights and speakers:** leave one out with the eye on its tile or in the speaker picker.
+
+Hidden things stay on the page while you customise, faded, so you can bring them back. Press **Done** to save or **Cancel** to drop your changes.
+
+Done saves to the dashboard itself, so it looks the same on every device and everyone sees it. Your changes go under the card's `customise:` and `placement:` keys, which you can see and edit in the card's YAML. Nothing else in the card changes. If the dashboard is kept in a YAML file, or has more than one Flatwhite card, Flatwhite can't save it for you. In that case Done shows the YAML to paste into the card, with a Copy button.
+
 ## Configuration
 
 Everything below is optional. Anything you set replaces what Flatwhite would have found for that option, so you can override just the lights and let it find the rest.
@@ -195,6 +208,17 @@ placement:                     # which room page shows each appliance (all appea
   printer: studio
   network: hallway
   energy: hallway              # optional; electricity shows on the overview either way
+  # printer: none              # none = overview only, no room page
+customise:                     # what Customise writes; you can also write it by hand
+  rooms:
+    order: [living_room, kitchen]   # area ids; rooms not listed follow
+    hidden: [storage]               # hidden from the room bar and the Rooms card
+    names: { hallway: Hall }
+    icons: { hallway: mdi:door }
+  overview:
+    order: [energy, weather, rooms, lights]   # card keys; cards not listed follow in their usual order
+    hidden: [tesla]                           # hidden from the overview, still on its room page
+  hidden_entities: [light.christmas_tree, media_player.kitchen_speaker]   # lights and speakers left out
 daily: https://example.com     # optional: a site serving latest.webp + history.json for the TV screen
 tv_screen: { left: 0.8, top: 1.7, width: 98.3, height: 90.2 }   # % of tv.webp
 photos: /local/flatwhite-home/photos

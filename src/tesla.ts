@@ -1,4 +1,4 @@
-import { el, icon, connected, emitError, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, setChildren, setText, type Hass, type Entity } from './types';
 import css from './tesla.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
@@ -238,7 +238,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -262,7 +262,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       b.classList.toggle('armed', armed);
       b.querySelector('ha-icon')?.setAttribute('icon', action.glyph);
       const text = armed && action.confirm ? 'Confirm' : action.label;
-      (b.querySelector('.label') as HTMLElement).textContent = text;
+      setText(b.querySelector('.label')!, text);
       b.setAttribute('aria-label', armed && action.confirm ? action.confirm : action.label);
       b.setAttribute('aria-pressed', String(!!action.active));
       b.disabled = !connected(this.data) || (!!this.busy && this.busy !== action.id);
@@ -289,7 +289,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const sentry = this.e('switch', 'sentry_mode')?.state === 'on';
     const where = this.e('device_tracker', 'location')?.state;
 
-    n.name.textContent = this.config.name || 'Tesla';
+    setText(n.name, this.config.name || 'Tesla');
     // Asleep cars report "unknown" until they wake: say so rather than guessing.
     const bits = [awake ? 'Awake' : statusState === 'off' || this.staleSince < Infinity ? 'Asleep' : 'Not reporting'];
     bits.push(!known(lockState) ? 'Lock state unknown' : locked ? 'Locked' : 'Unlocked');
@@ -299,32 +299,33 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       const sameDay = at.toDateString() === new Date().toDateString();
       bits.push(`as of ${new Intl.DateTimeFormat(this.data.locale?.language || undefined, sameDay ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(at)}`);
     }
-    n.status.textContent = bits.join(' · ');
+    setText(n.status, bits.join(' · '));
     n.card.classList.toggle('stale', this.staleSince < Infinity);
-    n.where.textContent = where === 'home' ? 'Home' : where === 'not_home' ? 'Away' : where ? where.replace(/_/g, ' ') : '';
+    setText(n.where, where === 'home' ? 'Home' : where === 'not_home' ? 'Away' : where ? where.replace(/_/g, ' ') : '');
     n.where.hidden = !where || where === 'unknown' || where === 'unavailable';
 
     n.car.classList.toggle('charging', isCharging);
     n.car.classList.toggle('asleep', !awake);
 
     const pct = Math.max(0, Math.min(100, level ?? 0));
-    n.level.textContent = level !== undefined ? String(Math.round(level)) : '–';
-    n.range.textContent = range !== undefined ? `${Math.round(range)} ${unit}` : '–';
+    setText(n.level, level !== undefined ? String(Math.round(level)) : '–');
+    setText(n.range, range !== undefined ? `${Math.round(range)} ${unit}` : '–');
     n.fill.style.strokeDasharray = `${(pct / 100) * 270} 360`;
     n.bar.classList.toggle('low', level !== undefined && level <= 20);
     n.bar.classList.toggle('charging', isCharging);
-    n.gaugeIcon.replaceChildren(icon(isCharging ? 'mdi:lightning-bolt' : level !== undefined && level <= 20 ? 'mdi:battery-alert-variant-outline' : 'mdi:battery-high'));
+    const gauge = isCharging ? 'mdi:lightning-bolt' : level !== undefined && level <= 20 ? 'mdi:battery-alert-variant-outline' : 'mdi:battery-high';
+    setChildren(n.gaugeIcon, gauge, () => [icon(gauge)]);
     (n.limit as unknown as SVGElement).style.display = limit === undefined ? 'none' : '';
     if (limit !== undefined) (n.limit as unknown as SVGElement).style.transform = `rotate(${-135 + (Math.max(0, Math.min(100, limit)) / 100) * 270}deg)`;
     n.bar.setAttribute('aria-valuenow', String(Math.round(level ?? 0)));
     n.bar.setAttribute('aria-valuetext', level !== undefined ? `${Math.round(level)}%${limit !== undefined ? `, limit ${Math.round(limit)}%` : ''}` : 'Unknown');
 
-    n.charge.textContent = this.chargeLine(charging, limit);
+    setText(n.charge, this.chargeLine(charging, limit));
 
     const cabin = this.num('sensor', 'inside_temperature');
     const outside = this.num('sensor', 'outside_temperature');
-    n.cabin.textContent = cabin !== undefined ? `Cabin ${Math.round(cabin)}°` : '';
-    n.outside.textContent = outside !== undefined ? `Outside ${Math.round(outside)}°` : '';
+    setText(n.cabin, cabin !== undefined ? `Cabin ${Math.round(cabin)}°` : '');
+    setText(n.outside, outside !== undefined ? `Outside ${Math.round(outside)}°` : '');
     n.cabin.hidden = cabin === undefined;
     n.outside.hidden = outside === undefined;
 

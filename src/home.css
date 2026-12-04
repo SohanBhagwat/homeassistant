@@ -114,6 +114,8 @@ h1 { font-size: 40px; font-weight: 700; letter-spacing: -.035em; line-height: 1.
 /* ---------- Bento ---------- */
 .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
 .bento > * { grid-column: span 4; min-width: 0; }
+/* With a saved order (or while customising), later cards fill gaps the reordering leaves. */
+.bento[data-ordered] { grid-auto-flow: dense; }
 .bento > .lights-section, .bento > .glances, .bento > .empty-room { grid-column: 1 / -1; }
 flatwhite-coffee-card, .media-card { min-height: 380px; }
 /* Overview composition: weather wide beside the rooms; listening, coffee and TV; lights; dishwasher, car, vacuum. */
@@ -257,6 +259,105 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 }
 .room-count:empty { display: none; }
 
+/* ---------- Customise mode ---------- */
+.customise-bar {
+  position: sticky; top: 12px; z-index: 20; display: flex; align-items: center; gap: 10px; margin: 0 4px 22px; padding: 7px 7px 7px 20px; border-radius: 999px;
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--rim-low), 0 18px 40px -18px var(--drop);
+}
+.customise-title { font-size: 16px; font-weight: 700; }
+.customise-status { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customise-status.error { color: var(--danger); font-weight: 600; white-space: normal; }
+.customise-action { min-height: 40px; padding: 0 18px; border: 0; border-radius: 999px; font-size: 15px; font-weight: 600; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.customise-action.primary { background: var(--primary); color: var(--primary-fg); box-shadow: none; }
+/* Cancel with edits made: the bar asks "Discard changes?" with Keep editing / Discard. */
+.customise-status.confirm { color: var(--fg); font-weight: 600; }
+.customise-action.danger { background: var(--danger); color: #fff; box-shadow: none; }
+@media (hover: hover) { .customise-action:hover:not(:disabled) { filter: brightness(1.06); } }
+.customise-scrim { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .35); }
+.customise-sheet {
+  width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px; border-radius: 28px; color: var(--fg);
+  background: var(--glass-strong); -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--rim-low), 0 30px 80px -20px var(--drop);
+}
+.customise-sheet h2 { margin: 0 0 8px; font-size: 20px; }
+.customise-sheet p { margin: 0 0 14px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.customise-yaml { margin: 0 0 16px; padding: 14px 16px; border-radius: 16px; background: var(--well); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow: auto; max-height: 40dvh; user-select: text; }
+.customise-sheet-actions { display: flex; justify-content: flex-end; gap: 10px; }
+/* Room sheet: name, icon, shown or hidden. */
+.customise-field { display: grid; gap: 6px; margin: 0 0 16px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.customise-field input { min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--well); color: var(--fg); font: inherit; font-size: 16px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--rim-low); }
+.customise-field input:user-invalid { box-shadow: inset 0 0 0 2px var(--danger); }
+.customise-field small { font-size: 13px; font-weight: 500; }
+.customise-field ha-icon-picker { display: block; }
+.customise-check { display: flex; align-items: center; gap: 10px; margin: 0 0 20px; font-size: 15px; font-weight: 600; }
+.customise-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.room-position-actions { display: flex; gap: 10px; }
+.room-position-actions .customise-action { flex: 1; color: var(--fg); }
+.room-position-actions .customise-action:disabled { opacity: .4; }
+
+/* Room bar while customising: every room, hidden ones faded. A tap opens the sheet; a mouse drags straight away,
+ * a finger holds first (so a swipe still scrolls the bar) and the pill lifts when the drag arms. */
+.dock.editing { -webkit-user-select: none; user-select: none; }
+.room-edit { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 44px; padding-right: 4px; border-radius: 999px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.room-edit.fixed { padding: 0 18px; background: transparent; box-shadow: none; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.room-edit-open {
+  -webkit-appearance: none; appearance: none; -webkit-tap-highlight-color: transparent; border: 0; background: transparent; color: var(--fg); cursor: grab;
+  min-height: 44px; padding: 0 4px 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap;
+}
+.room-edit-open ha-icon, .room-eye ha-icon { --mdc-icon-size: 18px; }
+.room-eye { -webkit-appearance: none; appearance: none; border: 0; width: 36px; height: 36px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: transparent; color: var(--muted); }
+@media (hover: hover) { .room-eye:hover { background: var(--well-hover); } }
+/* Hidden: the name and icon fade and the pill loses its fill; the eye stays clear so it can be shown again. */
+.room-edit.hidden-room { background: transparent; }
+.room-edit.hidden-room .room-edit-open { opacity: .4; }
+.room-edit.dragging { z-index: 3; cursor: grabbing; scale: 1.06; background: var(--raised); box-shadow: inset 0 1px 0 var(--rim), inset 0 0 0 1px var(--rim-low), 0 10px 24px -8px var(--drop); }
+@media (prefers-reduced-motion: no-preference) { .room-edit { transition: scale .2s cubic-bezier(.2, .8, .2, 1); } }
+.room-edit.dragging .room-edit-open { cursor: grabbing; }
+/* Where the dragged room will land. */
+.room-edit[data-drop]::after { content: ''; position: absolute; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--focus); }
+.room-edit[data-drop="before"]::after { left: -3.5px; }
+.room-edit[data-drop="after"]::after { right: -3.5px; }
+
+/* Cards while customising: the edit chrome lives in a layer over `main` (the cards are inert). Each card gets an
+ * outline with a bar (grip, name, Move earlier / later, eye) and appliances a Show in room menu; the whole outline
+ * drags. Hidden cards and left-out lights and speakers fade; their eyes stay clear so they can be brought back. */
+.home[data-customising] main { position: relative; }
+.edit-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.card-edit, .entity-edit { position: absolute; box-sizing: border-box; }
+.card-edit { pointer-events: auto; cursor: grab; border-radius: 30px; box-shadow: inset 0 0 0 2px var(--focus); display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; }
+.card-edit-bar, .card-room { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border-radius: 999px; background: var(--glass-strong); -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%); box-shadow: inset 0 0 0 1px var(--rim-low), 0 8px 20px -10px var(--drop); }
+.card-grip { display: grid; place-items: center; color: var(--muted); }
+.card-grip ha-icon, .card-tool ha-icon { --mdc-icon-size: 20px; }
+.card-edit-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tools { display: flex; gap: 2px; cursor: default; }
+.card-tool { -webkit-appearance: none; appearance: none; border: 0; width: 36px; height: 36px; padding: 0; border-radius: 999px; display: grid; place-items: center; background: transparent; color: var(--fg); pointer-events: auto; }
+.card-tool:disabled { opacity: .35; }
+@media (hover: hover) { .card-tool:hover:not(:disabled) { background: var(--well-hover); } }
+.card-room { align-self: flex-start; max-width: 100%; cursor: default; font-size: 13px; font-weight: 600; color: var(--muted); }
+.card-room select { min-height: 32px; max-width: 100%; min-width: 0; border: 0; border-radius: 999px; padding: 0 10px; background: var(--well); color: var(--fg); font: inherit; font-size: 14px; }
+.card-edit.hidden-card { box-shadow: inset 0 0 0 2px var(--rim-low); }
+.card-edit.hidden-card .card-edit-name { color: var(--muted); }
+.bento > [data-overview-hidden], .light-tile.left-out, .speaker.left-out { opacity: .35; }
+.card-edit.dragging { z-index: 2; cursor: grabbing; background: color-mix(in srgb, var(--glass-strong) 70%, transparent); box-shadow: inset 0 0 0 2px var(--focus), 0 18px 40px -14px var(--drop); }
+.card-edit[data-drop]::after { content: ''; position: absolute; left: 12px; right: 12px; height: 4px; border-radius: 2px; background: var(--focus); }
+.card-edit[data-drop="before"]::after { top: -12px; }
+.card-edit[data-drop="after"]::after { bottom: -12px; }
+.entity-edit { z-index: 1; }
+.entity-eye { position: absolute; top: 6px; right: 6px; background: var(--glass-strong); box-shadow: inset 0 0 0 1px var(--rim-low); }
+/* On a light tile the top corner holds the state ("62%", "Unavailable"), so the eye sits at the end of the
+ * brightness row instead, and the (inert) slider stops short of it: nothing on the tile is covered. */
+.entity-edit.on-tile .entity-eye { top: auto; bottom: 13px; right: 10px; }
+.home[data-customising] .light-tile .brightness { margin-right: 34px; }
+@media (pointer: coarse) {
+  /* Touch targets: at least 44px for the card tools and eyes, the room eyes and Show in room. */
+  .card-tool, .room-eye { width: 44px; height: 44px; }
+  .card-room select { min-height: 44px; }
+  .entity-edit.on-tile .entity-eye { bottom: 9px; right: 8px; }
+  .home[data-customising] .light-tile .brightness { margin-right: 40px; }
+}
+.entity-eye.left-out { color: var(--muted); }
+
 /* ---------- Responsive (by available width, not device) ---------- */
 @container (max-width: 1060px) {
   .bento > * { grid-column: span 6; }
@@ -277,6 +378,10 @@ main > :has(+ .dock) { margin-bottom: 30px; }
   .rail-divider { width: 1px; height: 22px; margin: 0 2px; }
   .theme-button { width: 38px; height: 38px; }
   .swatch { width: 30px; height: 30px; }
+  .customise-bar { top: 8px; padding-left: 16px; gap: 8px; flex-wrap: wrap; border-radius: 26px; }
+  .customise-status:empty { display: none; }
+  .customise-title { flex: 1; }
+  .customise-status { order: 1; flex-basis: 100%; }
   .lights-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .dock { bottom: 16px; }
 }

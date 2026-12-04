@@ -1,7 +1,7 @@
-import { el, icon, connected, emitError, fillRanges, syncRange, throttle, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, fillRanges, setChildren, setText, syncRange, throttle, type Hass, type Entity } from './types';
 import css from './tv.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
-import { photo as photoUrl, hasPhoto } from './photos';
+import { photo as photoUrl, hasPhoto, knownRatio, reserveBox } from './photos';
 
 /** Where the screen sits inside tv.webp, in % of the photo. Set `screen` to match your own photo. */
 export const DEFAULT_SCREEN = { left: 0.833, top: 1.689, width: 98.333, height: 90.203 };
@@ -91,17 +91,21 @@ export class FlatwhiteTvCard extends HTMLElement {
     photo.hidden = true;
     const screen = el('div', 'screen');
     const url = photoUrl('tv.webp');
-    void hasPhoto(url).then((ok) => {
-      if (!ok) return;
+    const showPhoto = (on: boolean) => {
       const box = this.config.screen ?? DEFAULT_SCREEN;
-      photo.src = url;
-      photo.hidden = false;
-      frame.classList.remove('drawn');
-      screen.style.left = `${box.left}%`;
-      screen.style.top = `${box.top}%`;
-      screen.style.width = `${box.width}%`;
-      screen.style.height = `${box.height}%`;
-    });
+      if (on && photo.getAttribute('src') !== url) photo.src = url;
+      if (!on) photo.removeAttribute('src');
+      photo.hidden = !on;
+      frame.classList.toggle('drawn', !on);
+      screen.style.left = on ? `${box.left}%` : '';
+      screen.style.top = on ? `${box.top}%` : '';
+      screen.style.width = on ? `${box.width}%` : '';
+      screen.style.height = on ? `${box.height}%` : '';
+    };
+    // Seen before: lay the photo out at once in its remembered shape, so it can't change the card's height.
+    const ratio = knownRatio(url);
+    if (ratio) { reserveBox(photo, ratio); showPhoto(true); }
+    void hasPhoto(url).then((ok) => { if (ok || ratio) showPhoto(ok); });
     const art = el('img', 'art');
     art.alt = '';
     art.decoding = 'async';
@@ -195,7 +199,7 @@ export class FlatwhiteTvCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -208,9 +212,9 @@ export class FlatwhiteTvCard extends HTMLElement {
     const on = state !== 'off' && state !== 'unavailable' && state !== 'standby';
     const a = tv?.attributes ?? {};
 
-    n.name.textContent = this.config.name || 'TV';
+    setText(n.name, this.config.name || 'TV');
     const what = a.media_title || a.app_name || a.source;
-    n.status.textContent = on ? ['On', what].filter(Boolean).join(' · ') : state === 'unavailable' ? 'Unavailable' : 'Off';
+    setText(n.status, on ? ['On', what].filter(Boolean).join(' · ') : state === 'unavailable' ? 'Unavailable' : 'Off');
     n.card.classList.toggle('on', on);
     n.power.classList.toggle('active', on);
     n.power.setAttribute('aria-label', on ? 'Turn the TV off' : 'Turn the TV on');
@@ -221,14 +225,14 @@ export class FlatwhiteTvCard extends HTMLElement {
     const input = n.volume as HTMLInputElement;
     const dragging = this.root.activeElement === input || input.matches(':active');
     if (!dragging) input.value = String(volume);
-    n.volumeLabel.textContent = `${dragging ? input.value : volume}%`;
+    setText(n.volumeLabel, `${dragging ? input.value : volume}%`);
     input.disabled = !on || !connected(this.data);
     const muted = !!a.is_volume_muted;
-    n.mute.replaceChildren(icon(muted ? 'mdi:volume-off' : 'mdi:volume-high'));
+    setChildren(n.mute, String(muted), () => [icon(muted ? 'mdi:volume-off' : 'mdi:volume-high')]);
     n.mute.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
     (n.mute as HTMLButtonElement).disabled = !on || this.busy;
     const playing = state === 'playing';
-    n.play.replaceChildren(icon(playing ? 'mdi:pause' : 'mdi:play'));
+    setChildren(n.play, String(playing), () => [icon(playing ? 'mdi:pause' : 'mdi:play')]);
     n.play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     (n.play as HTMLButtonElement).disabled = !on || this.busy;
 

@@ -1,4 +1,4 @@
-import { el, icon, connected, emitError, readable, type Hass, type Entity } from './types';
+import { el, icon, connected, emitError, readable, setChildren, setText, type Hass, type Entity } from './types';
 import css from './vacuum.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
@@ -228,7 +228,7 @@ export class FlatwhiteVacuumCard extends HTMLElement {
 
   private setError(message: string) {
     if (!this.nodes.error) return;
-    this.nodes.error.textContent = message;
+    setText(this.nodes.error, message);
     this.nodes.error.hidden = !message;
   }
 
@@ -335,10 +335,10 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     const running = state === 'cleaning' || state === 'returning';
     const paused = state === 'paused';
 
-    n.name.textContent = this.config.name || 'Robot vacuum';
+    setText(n.name, this.config.name || 'Robot vacuum');
     const where = state === 'cleaning' && current && current !== 'unknown' ? ` · ${current}` : '';
-    n.status.textContent = (STATUS[state] ?? readable(state)) + where;
-    n.battery.textContent = Number.isFinite(battery) ? `${Math.round(battery)}%${charging ? ' ⚡' : ''}` : '';
+    setText(n.status, (STATUS[state] ?? readable(state)) + where);
+    setText(n.battery, Number.isFinite(battery) ? `${Math.round(battery)}%${charging ? ' ⚡' : ''}` : '');
     n.battery.hidden = !Number.isFinite(battery);
 
     // Map: the camera's signed URL changes with every new frame; only reload when it does.
@@ -352,13 +352,13 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     const area = this.e('sensor', 'cleaned_area')?.state;
     const time = this.e('sensor', 'cleaning_time')?.state;
     const bits = running || paused ? [area && area !== 'unknown' ? `${area} m²` : '', time && time !== 'unknown' ? `${time} min` : ''].filter(Boolean) : [];
-    n.progress.textContent = bits.join(' · ');
+    setText(n.progress, bits.join(' · '));
     n.progress.hidden = !bits.length;
 
     const rooms = parseRooms(vac?.attributes.rooms);
     this.renderRooms(rooms, current, running || this.busy);
     const picked = rooms.filter((r) => this.selected.has(r.id)).map((r) => r.name);
-    n.roomsHint.textContent = picked.length ? picked.join(', ') : this.mapRooms.length ? 'Tap rooms on the map to clean just those' : '';
+    setText(n.roomsHint, picked.length ? picked.join(', ') : this.mapRooms.length ? 'Tap rooms on the map to clean just those' : '');
     n.clear.hidden = !picked.length;
 
     const mode = this.e('select', 'cleaning_mode')?.state ?? '';
@@ -380,7 +380,7 @@ export class FlatwhiteVacuumCard extends HTMLElement {
       const relevant = st.key === 'suction_level' ? sweeps : st.key === 'mop_pad_humidity' ? mops : true;
       b.hidden = !ent || !opts.length || !relevant;
       const value = i >= 0 ? (st.names[opts[i]] ?? opts[i].replace(/_/g, ' ')) : '–';
-      (b.querySelector('.setting-value') as HTMLElement).textContent = value;
+      setText(b.querySelector('.setting-value')!, value);
       const bars = b.querySelector('.bars') as HTMLElement;
       if (bars.childElementCount !== opts.length) bars.replaceChildren(...opts.map(() => el('i')));
       [...bars.children].forEach((bar, k) => bar.classList.toggle('on', k <= i));
@@ -394,7 +394,7 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     const label = state === 'cleaning' ? 'Pause' : paused ? 'Resume' : this.selected.size
       ? `Clean ${this.selected.size} room${this.selected.size > 1 ? 's' : ''}` : 'Clean all';
     const glyph = state === 'cleaning' ? 'mdi:pause' : 'mdi:play';
-    primary.replaceChildren(icon(glyph), el('span', '', label));
+    setChildren(primary, `${glyph} ${label}`, () => [icon(glyph), el('span', '', label)]);
     primary.disabled = this.busy || !connected(this.data) || state === 'unavailable' || state === 'returning';
     (n.dock as HTMLButtonElement).disabled = this.busy || !connected(this.data) || state === 'docked' || state === 'returning';
 
