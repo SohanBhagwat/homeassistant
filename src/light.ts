@@ -8,9 +8,17 @@
  *
  * Only the light moves; panels and photos stay put (moving content is tiring to look at).
  * The light rests where the sun would be for the time of day, follows the
- * cursor on a Mac, and jumps to a fingertip on touch before drifting home.
+ * cursor on a Mac, and jumps to a fingertip on a tap before drifting home.
  * Nothing animates while nothing changes, so an always-on iPad stays idle.
+ *
+ * Every frame the light moves restyles and repaints every panel, which a phone can't afford while
+ * it is also scrolling (issue #10: ~15 fps in the Android app). So on touch screens a scroll never
+ * moves the light: the lamp answers taps, not the touch that starts a scroll; a scroll stops any
+ * drift in progress; and the panels are re-measured once the scroll settles, not on every frame.
  */
+/** On touch screens, the panels are re-measured this long after the last scroll event. */
+export const SETTLE_MS = 150;
+
 export class Lighting {
   private panels: HTMLElement[] = [];
   private rects = new Map<HTMLElement, DOMRect>();
@@ -20,6 +28,8 @@ export class Lighting {
   private dirty = true;
   private pointerInside = false;
   private release?: ReturnType<typeof setTimeout>;
+  private settle?: ReturnType<typeof setTimeout>;
+  private scrolling = false;
   private readonly canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -29,17 +39,21 @@ export class Lighting {
     this.target = { ...rest };
     host.addEventListener('pointermove', this.onMove, { passive: true });
     host.addEventListener('pointerleave', this.onLeave, { passive: true });
-    host.addEventListener('pointerdown', this.onDown, { passive: true });
-    document.addEventListener('scroll', this.invalidate, { passive: true, capture: true });
+    host.addEventListener('click', this.onTap, { passive: true });
+    document.addEventListener('scroll', this.onScroll, { passive: true, capture: true });
+    document.addEventListener('scrollend', this.onScrollEnd, { passive: true, capture: true });
     window.addEventListener('resize', this.invalidate, { passive: true });
   }
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    if (this.release) clearTimeout(this.release);
+    if (this.settle) clearTimeout(this.settle);
     this.host.removeEventListener('pointermove', this.onMove);
     this.host.removeEventListener('pointerleave', this.onLeave);
-    this.host.removeEventListener('pointerdown', this.onDown);
-    document.removeEventListener('scroll', this.invalidate, { capture: true });
+    this.host.removeEventListener('click', this.onTap);
+    document.removeEventListener('scroll', this.onScroll, { capture: true });
+    document.removeEventListener('scrollend', this.onScrollEnd, { capture: true });
     window.removeEventListener('resize', this.invalidate);
   }
 
@@ -66,6 +80,29 @@ export class Lighting {
 
   private invalidate = () => { this.dirty = true; this.kick(true); };
 
+  /** With a mouse the light keeps up with the page; on touch it waits until the scroll settles. */
+  private onScroll = () => {
+    if (this.canHover) { this.invalidate(); return; }
+    if (!this.scrolling) {
+      this.scrolling = true;
+      // Finish any drift now rather than restyling every panel on every frame of the scroll.
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.light = { ...this.target };
+    }
+    if (this.settle) clearTimeout(this.settle);
+    this.settle = setTimeout(this.onScrollEnd, SETTLE_MS);
+  };
+
+  private onScrollEnd = () => {
+    if (!this.scrolling) return;
+    this.scrolling = false;
+    if (this.settle) clearTimeout(this.settle);
+    this.settle = undefined;
+    this.dirty = true;
+    this.kick();
+  };
+
   private onMove = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' && this.canHover) {
       this.pointerInside = true;
@@ -80,9 +117,14 @@ export class Lighting {
     this.kick();
   };
 
-  private onDown = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') return;
-    // A touch is a little lamp: the glass lights up where the finger lands, then the sun returns.
+  private onTap = (e: MouseEvent) => {
+    // A click from a mouse (or from the keyboard, at 0,0) isn't a fingertip. Older Safari sends a
+    // plain MouseEvent without pointerType; on a device that can't hover that is a tap.
+    const type = (e as PointerEvent).pointerType;
+    if (type ? type === 'mouse' : this.canHover) return;
+    if (!e.clientX && !e.clientY) return;
+    // A tap is a little lamp: the glass lights up where the finger lands, then the sun returns.
+    // It listens for the tap (click), not the touch, so the touch that starts a scroll doesn't light it.
     this.target = { x: e.clientX, y: e.clientY - 60 };
     if (this.release) clearTimeout(this.release);
     this.release = setTimeout(() => { this.release = undefined; this.target = this.restPoint(); this.kick(); }, 1400);
@@ -100,7 +142,7 @@ export class Lighting {
   }
 
   private kick(once = false) {
-    if (this.raf) return;
+    if (this.raf || this.scrolling) return;
     this.raf = requestAnimationFrame(() => this.frame(once));
   }
 

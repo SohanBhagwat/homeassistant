@@ -511,7 +511,7 @@ describe('TV photo', async () => {
 
 describe('Dishwasher refill warnings', async () => {
   const {FlatwhiteDishwasherCard} = await import('../src/dishwasher');
-  test('uses optional Home Connect events and updates both warnings independently', () => {
+  test('shows active Home Connect refill events, each warning on its own', () => {
     const card = mount<any>(FlatwhiteDishwasherCard);
     card.setConfig({prefix:'kitchen'});
     document.body.append(card);
@@ -523,7 +523,9 @@ describe('Dishwasher refill warnings', async () => {
     card.hass=hass;
     const root=card.shadowRoot as ShadowRoot;
     const warnings=()=>[...root.querySelectorAll<HTMLElement>('.supply-warning')];
-    expect(warnings().map(n=>n.textContent)).toEqual(['Salt needs refilling','Rinse aid status unavailable']);
+    expect(warnings()[0].textContent).toBe('Salt needs refilling');
+    // Unavailable (the dishwasher is off Wi-Fi) isn't a warning.
+    expect(warnings()[1].hidden).toBe(true);
     states['sensor.kitchen_salt_nearly_empty']={state:'off',attributes:{}};
     states['sensor.kitchen_rinse_aid_nearly_empty']={state:'confirmed',attributes:{}};
     card.hass={...hass,states:{...states}};
