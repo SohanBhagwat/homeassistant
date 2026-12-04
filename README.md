@@ -10,31 +10,33 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=b9814a&label=release" alt="Latest release"></a>
-  <a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-custom-41BDF5?style=for-the-badge" alt="HACS custom repository"></a>
-  <img src="https://img.shields.io/badge/Home%20Assistant-dashboard-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant dashboard">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=for-the-badge&color=6b5b4e" alt="MIT license"></a>
-  <a href="https://buymeacoffee.com/flatwhiteflow"><img src="https://img.shields.io/badge/Buy%20me%20a%20flat%20white-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a flat white"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=flat&label=release&labelColor=3a2f27&color=b9814a" alt="Latest release"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin"><img src="https://img.shields.io/badge/HACS-custom-8a7564?style=flat&labelColor=3a2f27" alt="HACS custom repository"></a>
+  <a href="https://www.home-assistant.io"><img src="https://img.shields.io/badge/Home%20Assistant-dashboard-8a7564?style=flat&logo=homeassistant&logoColor=white&labelColor=3a2f27" alt="Home Assistant dashboard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=flat&labelColor=3a2f27&color=8a7564" alt="MIT license"></a>
+  <a href="https://buymeacoffee.com/flatwhiteflow"><img src="https://img.shields.io/badge/buy%20me%20a-flat%20white-e8c48a?style=flat&logo=buymeacoffee&logoColor=white&labelColor=3a2f27" alt="Buy me a flat white"></a>
 </p>
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/dark.webp" alt="Flatwhite in dark mode: warm espresso brown"><br /><sub>Dark mode is warm espresso, not black</sub></td>
-    <td width="50%" align="center"><img src="docs/room.webp" alt="The Living room page in light mode: listening, TV and its lights"><br /><sub>Every room gets its own page</sub></td>
+    <td width="50%" align="center" valign="top"><b>Dark mode</b><br /><sub>Warm espresso, not black</sub><br /><br /><img src="docs/cards/tile-overview-dark.webp" alt="The overview in dark mode: greeting, live capsules and the weather"></td>
+    <td width="50%" align="center" valign="top"><b>Customise</b><br /><sub>Drag, hide and rename by touching it</sub><br /><br /><img src="docs/cards/tile-customise.webp" alt="Customise mode: the edit bar, a card's controls and the room pills"></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/appliances-row.webp" alt="Dishwasher, Tesla, robot vacuum and 3D printer cards"><br /><sub>Dishwasher, car, robot vacuum and 3D printer</sub></td>
+    <td width="50%" align="center" valign="top"><b>Electricity</b><br /><sub>A week by rate, with your peak day</sub><br /><br /><img src="docs/cards/tile-electricity.webp" alt="The Electricity card: a week of usage stacked by night, day and peak rate"></td>
+    <td width="50%" align="center" valign="top"><b>Robot vacuum</b><br /><sub>Tap rooms on the map to clean just those</sub><br /><br /><img src="docs/cards/tile-vacuum.webp" alt="The robot vacuum card with its live map"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><b>Car</b><br /><sub>Battery, range, climate, sentry and frunk</sub><br /><br /><img src="docs/cards/tile-tesla.webp" alt="The car card: battery arc, range and controls"></td>
+    <td width="50%" align="center" valign="top"><b>Dishwasher</b><br /><sub>Programs, options and finish time</sub><br /><br /><img src="docs/cards/tile-dishwasher.webp" alt="The dishwasher card: programs and options"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top"><b>3D printer</b><br /><sub>Camera, progress and AMS colours</sub><br /><br /><img src="docs/cards/tile-printer.webp" alt="The 3D printer card: print, temperatures and AMS filaments"></td>
+    <td width="50%" align="center" valign="top"><b>Weather</b><br /><sub>Now, the next hours and the week</sub><br /><br /><img src="docs/cards/tile-weather.webp" alt="The weather card: now, the next hours and the week"></td>
   </tr>
 </table>
 
-<details>
-<summary>The whole overview</summary>
-
-![The full Flatwhite overview](docs/overview-full.webp)
-
-</details>
-
-<sub>Screenshots use demo data. Product photos aren't included in this repo; add your own (see [Your own photos](#your-own-photos)).</sub>
+<sub>Screenshots from a real home. Product photos aren't included in this repo; add your own (see [Your own photos](#your-own-photos)).</sub>
 
 ## Why Flatwhite
 
