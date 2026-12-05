@@ -29,11 +29,11 @@ export function bandOf(hour: number, cfg: { night?: [number, number]; peak?: [nu
 export function anchorDay(hourly: Point[], daily: Point[]): { day: number; complete: boolean } | undefined {
   const byDay = new Map<number, Point[]>();
   for (const h of hourly) { const d = startOfDay(h.start); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d)!.push(h); }
-  const days = [...byDay.entries()].filter(([, hs]) => hs.some(h => h.change > 0)).sort((a, b) => b[0] - a[0]);
+  const days = [...byDay.entries()].filter(([, hs]) => hs.some(h => Number.isFinite(h.change) && h.change >= 0)).sort((a, b) => b[0] - a[0]);
   const complete = days.find(([, hs]) => hs.some(h => new Date(h.start).getHours() === 23));
   const chosen = complete ?? days[0];
   if (chosen) return { day: chosen[0], complete: !!complete && chosen === complete };
-  const last = [...daily].reverse().find(d => d.change > 0);
+  const last = [...daily].reverse().find(d => Number.isFinite(d.change) && d.change >= 0);
   return last ? { day: startOfDay(last.start), complete: true } : undefined;
 }
 

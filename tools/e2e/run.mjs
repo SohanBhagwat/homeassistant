@@ -15,7 +15,7 @@ const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).
 const bundleSha256 = createHash('sha256').update(await readFile(resolve('.' + bundle))).digest('hex');
 const browser = await chromium.launch({ headless: true });
 const server = await serve();
-const report = { commit, bundle, bundleSha256, created: new Date().toISOString(), browser: browser.version(), scenarios: [], performance: [], limitations: ['Fake Home Assistant; service calls are recorded and state acknowledgements are simulated.', 'ha-card and ha-icon are stubs; camera uses placeholder snapshots, not the real ha-camera-stream.', 'Pixel 7 is Chromium emulation, not physical Android or iOS. Performance numbers are local observations, not device benchmarks.'] };
+const report = { commit, bundle, bundleSha256, created: new Date().toISOString(), browser: browser.version(), scenarios: [], performance: [], limitations: ['Fake Home Assistant; service calls are recorded and state acknowledgements are simulated.', 'ha-card is a stub and ha-icon uses real MDI paths in a standalone stub; camera snapshots are placeholders, not real ha-camera-stream.', 'Pixel 7 is Chromium emulation, not physical Android or iOS. Performance numbers are local observations, not device benchmarks.'] };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function poll(read, predicate, message) {
   const end = Date.now() + 5000;
@@ -28,7 +28,12 @@ const count = (locator, n) => poll(() => locator.count(), value => value === n, 
 async function callLog(page) { return page.evaluate(() => harness.calls); }
 async function clear(page) { await page.evaluate(() => harness.clearCalls()); }
 async function configure(page, config) { await page.evaluate(config => harness.configure(config), config); }
-async function screenshot(locator, name) { await locator.screenshot({ path: `${output}/${name}.png`, animations: 'disabled' }); }
+async function screenshot(locator, name) {
+  const dock=locator.page().locator('flatwhite-home-card').locator('.dock');
+  await dock.evaluate(e=>e.style.visibility='hidden');
+  try { await locator.screenshot({path:`${output}/${name}.png`,animations:'disabled'}); }
+  finally { await dock.evaluate(e=>e.style.removeProperty('visibility')); }
+}
 
 // Use real wheel input when revealing a card. Programmatic jumps shortly after a
 // service update can correctly trigger Flatwhite's protection against phantom scrolls.
@@ -179,6 +184,51 @@ async function functional(name, options) {
   await context.close();
 }
 
+async function energyScenario(name, options) {
+  const context = await browser.newContext({...options,timezoneId:'Europe/Dublin',locale:'en-IE'});
+  const page = await context.newPage();
+  const errors = []; page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(`${server.url}/?energy=1&churn=20${name.includes('dark')?'&dark':''}${bundleQuery}`);
+  const home=page.locator('flatwhite-home-card'),energy=home.locator('flatwhite-energy-card');
+  await energy.waitFor(); await reveal(page,energy);
+  await text(energy.locator('.flow-home .flow-value'),'500 W');
+  assert.equal(await energy.locator('.controls').evaluate(e=>{const box=e.getBoundingClientRect();return [...e.querySelectorAll('button')].every(b=>{const r=b.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1;});}),true,'All period controls fit inside the card');
+  await text(energy.locator('.flow-battery .flow-direction'),'Charging · 64%');
+  await poll(()=>energy.locator('.flow-totals dd').count(),n=>n===8,'Source totals load');
+  await text(home.locator('[data-key="energy-export"]'),'Exporting to the grid');
+  await screenshot(energy,`${name}-energy-day`);
+  for(const period of ['Week','Month']) {
+    await energy.getByRole('button',{name:period,exact:true}).click();
+    await energy.locator('.energy[data-loading]').waitFor({state:'hidden'});
+    await text(energy.locator('.flow-note'),'Device readings');
+    assert((await energy.locator('.flow-totals').textContent()).includes('EV charger'));
+  }
+  await screenshot(energy,`${name}-energy-month`);
+  await page.evaluate(()=>harness.patch('sensor.battery_power','500'));
+  await text(energy.locator('.flow-battery .flow-direction'),'Discharging');
+  await text(energy.locator('.flow-home .flow-value'),'1.5 kW');
+  await page.evaluate(()=>harness.patch('sensor.solar_power','unavailable'));
+  await text(energy.locator('.flow-home .flow-value'),'Unavailable');
+  await page.evaluate(()=>harness.failStatistics(true));
+  await energy.getByRole('button',{name:'Earlier',exact:true}).click();
+  await text(energy.locator('.flow-note'),'Simulated statistics failure');
+  await page.evaluate(()=>harness.failStatistics(false));
+  await energy.locator('.energy-flow .retry').click();
+  await text(energy.locator('.flow-note'),'Device readings');
+  await energy.locator('.empty .retry').click();
+  await poll(()=>energy.locator('.empty').textContent(),s=>!s.includes('Simulated statistics failure'),'Grid error recovers');
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
+  assert.equal(overflow,false); assert.deepEqual(errors,[]);
+  await configure(page,{energy:{flow:{solar:'sensor.solar_power'}}});
+  await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
+  await text(energy.locator('.flow-battery .flow-direction'),'64%');
+  await configure(page,{discover:false,energy:{statistic:'sensor.grid_import',flow:{battery_level:'sensor.battery_soc'}}});
+  await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
+  await text(energy.locator('.flow-battery .flow-direction'),'64%');
+  report.scenarios.push({name:`${name}-energy`,result:'passed',checks:['Energy settings discovery with partial YAML','live signs and units','matching period totals including devices','Day/Week/Month','offline/missing readings','statistics error recovery','no horizontal overflow']});
+  await context.close();
+}
+
 async function privacyOnLoad() {
   const context = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await context.newPage();
@@ -198,18 +248,19 @@ async function performance(churn, nolens) {
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await cdp.send('Performance.enable');
-  await page.goto(`${server.url}/?extra=1&device=car2&carOrder=selected-first&churn=${churn}${nolens ? '&nolens' : ''}${bundleQuery}`);
+  await page.goto(`${server.url}/?extra=1&device=car2&carOrder=selected-first&churn=${churn}${process.argv.includes('--energy-perf')?'&energy=1':''}${nolens ? '&nolens' : ''}${bundleQuery}`);
   await page.waitForFunction(() => window.harness?.ready);
+  if(process.argv.includes('--energy-perf'))await reveal(page,page.locator('flatwhite-energy-card'));
   await page.waitForTimeout(500);
   const lensCount = await page.locator('.lensed').count();
   assert(nolens ? lensCount === 0 : lensCount > 0, `Refraction variant mismatch: ${lensCount}`);
-  const label = `pixel7-cpu4-churn${churn}-${nolens ? 'nolens' : 'lens'}`;
+  const label = `pixel7-cpu4-churn${churn}-${nolens ? 'nolens' : 'lens'}${process.argv.includes('--energy-perf')?'-energy':''}`;
   await browser.startTracing(page, { path: `${output}/${label}.trace.json`, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking', 'blink', 'cc', 'toplevel'] });
-  await page.evaluate(() => { scrollTo(0, 0); harness.resetFrames(); });
+  await page.evaluate(energy=>{if(!energy)scrollTo(0,0);harness.resetFrames();},process.argv.includes('--energy-perf'));
   const before = await cdp.send('Performance.getMetrics');
   const begin = Date.now();
   const scrolls = [];
-  for (const distance of [-500, -500, -500, -500]) {
+  for (const distance of process.argv.includes('--energy-perf')?[-350,350,-350,350]:[-500,-500,-500,-500]) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 5, y: 500 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 480 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 450 }] });
@@ -243,6 +294,9 @@ try {
     await functional('desktop', { viewport: { width: 1280, height: 900 } });
     await functional('pixel7', devices['Pixel 7']);
     await privacyOnLoad();
+    await energyScenario('desktop',{viewport:{width:1280,height:900}});
+    await energyScenario('pixel7',devices['Pixel 7']);
+    await energyScenario('compact-dark',{viewport:{width:320,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   }
   if (!process.argv.includes('--functional-only')) for (const churn of [0, 20]) for (const nolens of [false, true]) await performance(churn, nolens);
   report.result = 'passed';

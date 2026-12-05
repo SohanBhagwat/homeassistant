@@ -111,3 +111,66 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
   .range { align-self: stretch; grid-template-rows: 1fr auto; }
   .plot { height: auto; min-height: 140px; }
 }
+
+/* A single diagram on the card's glass surface, with a quiet source ledger. */
+.flow-host, .grid-label { grid-column: 1 / -1; }
+.grid-label, .flow-heading h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.grid-label { padding-top: 16px; border-top: 1px solid var(--rim-low); }
+.energy[data-empty] > .grid-label, .energy[data-none] > .grid-label { display: none; }
+.energy-flow { display: grid; gap: 12px; min-width: 0; }
+.flow-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.flow-status, .flow-period, .flow-note { color: var(--muted); font-size: 12px; margin: 0; line-height: 1.5; }
+.flow-status::before { content: ''; display: inline-block; width: 5px; height: 5px; margin-right: 6px; border-radius: 50%; background: #248a3d; vertical-align: middle; }
+.flow-map { position: relative; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: 80px 140px 80px; align-items: center; justify-items: center; min-width: 0; }
+.flow-map > svg { position: absolute; width: 100%; height: 100%; inset: 0; overflow: visible; pointer-events: none; }
+.flow-line { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .2; }
+.flow-line.running { stroke-dasharray: 3 6; opacity: .6; }
+.flow-line.solar { stroke: var(--day); }
+.flow-line.battery { stroke: #248a3d; }
+.energy.dark .flow-line.battery { stroke: #30d158; }
+.flow-node { display: grid; justify-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 3px; z-index: 1; text-align: center; font-variant-numeric: tabular-nums; background: none; }
+.flow-node:disabled { cursor: default; }
+.flow-node ha-icon { --mdc-icon-size: 21px; color: var(--muted); }
+.flow-solar ha-icon { color: #b16a00; }
+.energy.dark .flow-solar ha-icon { color: var(--day); }
+.flow-battery ha-icon { color: #248a3d; }
+.energy.dark .flow-battery ha-icon { color: #30d158; }
+.flow-name { font-size: 12px; color: var(--muted); }
+.flow-value { font-size: 18px; font-weight: 600; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.flow-direction { font-size: 10px; min-height: 12px; color: var(--muted); white-space: nowrap; }
+.flow-solar { grid-area: 1 / 2; }
+.flow-grid { grid-area: 2 / 1; }
+.flow-home { grid-area: 2 / 2; width: min(108px,100%); aspect-ratio: 1; border-radius: 50%; align-content: center; gap: 2px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rim-low); }
+.flow-home .flow-value { font-size: 26px; font-weight: 450; letter-spacing: -.03em; }
+.flow-home .flow-direction { display: none; }
+.flow-home ha-icon { --mdc-icon-size: 19px; }
+.flow-battery { grid-area: 2 / 3; }
+.flow-charger { grid-area: 3 / 2; }
+.flow-period { padding-top: 4px; }
+.flow-totals { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 16px; font-size: 13px; margin: 0; font-variant-numeric: tabular-nums; }
+.flow-totals dt { color: var(--muted); overflow-wrap: anywhere; }
+.flow-totals dd { margin: 0; font-weight: 550; text-align: right; }
+.flow-totals dt:first-of-type, .flow-totals dd:first-of-type { padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--rim-low); color: var(--fg); }
+.flow-totals dd:first-of-type { font-size: 20px; letter-spacing: -.02em; font-weight: 600; }
+.flow-totals dt:first-of-type { align-self: stretch; display: flex; align-items: center; font-weight: 600; }
+.flow-totals:empty { display: none; }
+.flow-note { max-width: 58ch; font-size: 11px; }
+.energy:has(.flow-host:not([hidden])) > .controls { display: flex; }
+.energy:has(.flow-host:not([hidden])) > header .live { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .flow-visible .flow-line.running { animation: energy-flow 2.4s linear infinite; }
+  .flow-line[data-direction="reverse"] { animation-direction: reverse; }
+}
+@keyframes energy-flow { to { stroke-dashoffset: -18; } }
+@container (min-width: 760px) {
+  .energy-flow { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); column-gap: 40px; align-items: start; }
+  .flow-heading { grid-column: 1 / -1; }
+  .flow-map { grid-column: 1; grid-row: 2 / 5; }
+  .flow-period, .flow-totals, .flow-note, .energy-flow > .retry { grid-column: 2; }
+}
+.energy:has(.flow-host:not([hidden])) .kwh { font-size: 36px; }
+@container (max-width: 420px) {
+  .controls { gap: 4px; }
+  .view { padding: 0 10px; }
+  .step { width: 32px; height: 32px; }
+}

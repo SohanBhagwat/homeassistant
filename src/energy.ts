@@ -1,5 +1,7 @@
 import { el, icon, moreInfo, setAttr, setChildren, setStyleProp, setText, type Hass } from './types';
 import { addDays, anchorDay, bandOf, comparePct, monthToDate, startOfDay, summarize, VIEW_DAYS, windowFor, WindowCache, type Band, type Point, type View } from './energy-range';
+import {EnergyFlow} from './energy-flow';
+import {powerLabel,watts as powerWatts,type EnergyFlowConfig,type EnergySources} from './energy-sources';
 import css from './energy.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -10,6 +12,9 @@ import glass from './glass.css' with { type: 'text' };
  * (ESB Networks) as well as live ones. An optional power sensor adds a live reading.
  */
 export interface EnergyConfig {
+  flow?: EnergyFlowConfig;
+  /** Source statistics discovered from Home Assistant’s Energy preferences. */
+  sources?: EnergySources;
   type?: string;
   name?: string;
   /** Statistic id or sensor of the grid consumption in kWh, e.g. the one chosen in Settings → Energy. */
@@ -56,6 +61,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   private dailyFrom = 0;
   /** The card's height when render() started, kept while a period loads. */
   private heldHeight = 0;
+  private flowView?: EnergyFlow;
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -72,7 +78,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   set hass(value: Hass) { this.data = value; this.update(); }
   get hass() { return this.data as Hass; }
   connectedCallback() { this.build(); this.update(); this.tick = setInterval(() => this.update(), 60000); }
-  disconnectedCallback() { if (this.tick) clearInterval(this.tick); }
+  disconnectedCallback() { if (this.tick) clearInterval(this.tick); this.flowView?.destroy(); }
   getCardSize() { return 5; }
   getGridOptions() { return { columns: 12, rows: 4, min_columns: 6, min_rows: 4 }; }
 
@@ -170,7 +176,9 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     this.nodes.rangeBars.addEventListener('click', e => this.tap(e, 'day'));
 
     this.nodes.empty = el('p', 'empty');
-    card.append(head, controls, summary, hours, range, this.nodes.empty);
+    this.nodes.flowHost = el('div', 'flow-host');
+    const gridLabel = el('h3', 'grid-label', 'Grid import'); this.nodes.gridLabel=gridLabel;
+    card.append(head, controls, this.nodes.flowHost, gridLabel, summary, hours, range, this.nodes.empty);
     // A tap anywhere outside the bars clears the reading.
     card.addEventListener('click', e => {
       if (this.selected === undefined) return;
@@ -191,7 +199,7 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   /** Long-term statistics for a statistic id, or for a sensor's own statistics. */
   private async stats(id: string, period: 'hour' | 'day', from: number, to: number): Promise<Point[]> {
     const res = await this.data!.callWS!({ type: 'recorder/statistics_during_period', start_time: new Date(from).toISOString(), end_time: new Date(to).toISOString(), statistic_ids: [id], period, types: ['change'], units: { energy: 'kWh' } });
-    return (res?.[id] || []).map((p: any) => ({ start: typeof p.start === 'number' ? p.start : Date.parse(p.start), change: Number(p.change) || 0 }));
+    return (res?.[id] || []).filter((p: any) => p.change !== null && p.change !== undefined && Number.isFinite(Number(p.change))).map((p: any) => ({ start: typeof p.start === 'number' ? p.start : Date.parse(p.start), change: Number(p.change) }));
   }
 
   private async refresh() {
@@ -251,12 +259,12 @@ export class FlatwhiteEnergyCard extends HTMLElement {
   private update() {
     if (!this.nodes.card) return;
     setText(this.nodes.name, this.config.name || 'Electricity');
-    const p = this.config.power ? this.data?.states[this.config.power] : undefined;
-    const watts = p ? Number(p.state) * (/^kW$/i.test(p.attributes.unit_of_measurement || '') ? 1000 : 1) : NaN;
-    this.nodes.live.hidden = !Number.isFinite(watts);
-    if (Number.isFinite(watts)) setText(this.nodes.liveValue, watts >= 1000 ? `${(watts / 1000).toFixed(watts >= 10000 ? 0 : 1)} kW now` : `${Math.round(watts)} W now`);
+    if(this.nodes.gridLabel)setText(this.nodes.gridLabel,this.config.sources&&this.config.sources.grid.length>1?'Grid import · primary meter':'Grid import');
+    const watts = this.data ? powerWatts(this.data,this.config.power) : undefined;
+    this.nodes.live.hidden = watts === undefined;
+    if (watts !== undefined) setText(this.nodes.liveValue, `${powerLabel(watts,this.locale())}${watts < 0 ? ' out' : ' now'}`);
     if (this.data && Date.now() - this.fetchedAt > REFRESH_MS) void this.refresh();
-    else this.render();
+    this.render();
   }
 
 
@@ -425,6 +433,14 @@ export class FlatwhiteEnergyCard extends HTMLElement {
     if (!n.card) return;
     this.heldHeight = n.card.offsetHeight;
     const anchor = anchorDay(this.hourly, this.daily);
+    const sources = this.config.sources;
+    const enhanced = !!this.config.flow || !!(sources && (sources.solar.length || sources.discharge.length || sources.charge.length || sources.export.length || sources.devices.length));
+    n.flowHost.hidden = !enhanced;
+    if (enhanced && this.data) {
+      if (!this.flowView) { this.flowView = new EnergyFlow(); n.flowHost.append(this.flowView.element); }
+      const period = windowFor(this.view, anchor?.day ?? startOfDay(Date.now()), this.offset);
+      this.flowView.update(this.data, this.config, period.from, period.to);
+    }
     const card = n.card;
     card.toggleAttribute('data-empty', !anchor);
     if (!anchor) {
