@@ -6,7 +6,7 @@ afterAll(() => GlobalRegistrator.unregister());
 afterEach(() => document.body.replaceChildren());
 
 const { discover } = await import('../src/discover');
-const { FlatwhiteTeslaCard, carGlance, carIds, chargeState } = await import('../src/tesla');
+const { FlatwhiteTeslaCard, carGlance, carIds, chargeState, fullTime } = await import('../src/tesla');
 customElements.define('fw-car-test', FlatwhiteTeslaCard);
 
 const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
@@ -120,6 +120,64 @@ describe('Car card with a Stellantis car', () => {
     expect(text(root, '.charge')).toBe('Charging · 30 km/h');
     expect(labels(root)[2]).toBe('Charging');
     expect(carGlance(hass, discover(hass).tesla)).toEqual({ charging: true, level: 64, name: 'e-208' });
+  });
+});
+
+describe('Car card with a Stellantis car: review fixes', () => {
+  const mountCar = (hass: any) => {
+    const card = document.createElement('fw-car-test') as any;
+    card.setConfig(discover(hass).tesla!);
+    document.body.append(card);
+    card.hass = hass;
+    return { card, root: card.shadowRoot as ShadowRoot };
+  };
+  const labels = (root: ShadowRoot) => [...root.querySelectorAll('.action .label')].map(n => n.textContent);
+
+  test('without a picture of its own, the drawn car, not the household\'s car.webp', () => {
+    const { hass } = stellantisHass();
+    hass.states['device_tracker.vr3_fahrzeug'] = { ...hass.states['device_tracker.vr3_fahrzeug'], attributes: {} };
+    const { root } = mountCar(hass);
+    const img = root.querySelector('.car img') as HTMLImageElement;
+    expect(img.hidden).toBe(true);
+    expect(img.getAttribute('src')).toBeNull();
+    expect((root.querySelector('.car-fallback') as HTMLElement).hidden).toBe(false);
+    expect(root.querySelector('.car')!.classList.contains('photo')).toBe(false);
+  });
+
+  test('its own picture gets the photo frame', () => {
+    const { root } = mountCar(stellantisHass().hass);
+    expect(root.querySelector('.car')!.classList.contains('photo')).toBe(true);
+  });
+
+  test('an action that is no longer offered disappears (no unlock button, once locked)', () => {
+    const { hass } = stellantisHass({ 'binary_sensor.vr3_turen': 'on' });
+    for (const id of ['button.vr3_entriegeln']) { delete hass.states[id]; delete hass.entities[id]; }
+    const { card, root } = mountCar(hass);
+    expect(labels(root)[0]).toBe('Unlocked');
+    card.hass = { ...hass, states: { ...hass.states, 'binary_sensor.vr3_turen': { ...hass.states['binary_sensor.vr3_turen'], state: 'off' } } };
+    expect(labels(root)).toEqual(['Climate', 'Charge', 'Limit 80%']);
+  });
+
+  test('a sent command says so until the car confirms it', async () => {
+    const { hass, calls } = stellantisHass();
+    const { card, root } = mountCar(hass);
+    const climate = [...root.querySelectorAll<HTMLButtonElement>('.action')][1];
+    climate.click();
+    await new Promise(r => setTimeout(r, 0));
+    expect(calls[0]).toEqual(['button', 'press', { entity_id: 'button.vr3_klima_start' }]);
+    expect(labels(root)[1]).toBe('Sending…');
+    expect([...root.querySelectorAll<HTMLButtonElement>('.action')][0].disabled).toBe(true);
+    card.hass = { ...hass, states: { ...hass.states, 'binary_sensor.vr3_vorklimatisierung': { ...hass.states['binary_sensor.vr3_vorklimatisierung'], state: 'on' } } };
+    expect(labels(root)[1]).toBe('Climate on');
+    expect([...root.querySelectorAll<HTMLButtonElement>('.action')][0].disabled).toBe(false);
+  });
+
+  test('charging rate rounded, and "full at" names the day when it isn\'t today', () => {
+    const { root } = mountCar(stellantisHass({ 'binary_sensor.vr3_ladt': 'on', 'sensor.vr3_laderate': '11.04999' }).hass);
+    expect(root.querySelector('.charge')?.textContent).toBe('Charging · 11 km/h');
+    const at = new Date(2026, 11, 6, 15, 6), now = new Date(2026, 11, 5, 12, 0);
+    expect(fullTime(at, 'en-IE', now)).toBe(new Intl.DateTimeFormat('en-IE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(at));
+    expect(fullTime(new Date(2026, 11, 5, 15, 6), 'en-IE', now)).toBe('15:06');
   });
 });
 

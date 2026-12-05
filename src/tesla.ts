@@ -89,9 +89,12 @@ export function carGlance(hass: Hass, config?: TeslaConfig) {
   return { charging: chargeState(make, state, lvl, limit) === 'charging', level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
 }
 
-type Action = { id: string; label: string; glyph: string; run: () => Promise<unknown>; active?: boolean; confirm?: string };
+/** `watch`: an entity the car updates when the command lands; until it changes the button says it is sending. */
+type Action = { id: string; label: string; glyph: string; run: () => Promise<unknown>; active?: boolean; confirm?: string; watch?: string };
 
 const CONFIRM_MS = 4000;
+/** How long a sent command waits for the car to confirm before the card says it hasn't heard back. */
+const PENDING_MS = 90000;
 
 export class FlatwhiteTeslaCard extends HTMLElement {
   private root = this.attachShadow({ mode: 'open' });
@@ -102,6 +105,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   private armed = '';
   private armedTimer?: ReturnType<typeof setTimeout>;
   private busy = '';
+  /** A command the car hasn't confirmed yet: which action, the watched entity and its state when sent. */
+  private pending?: { id: string; entity: string; state?: string; timer: ReturnType<typeof setTimeout> };
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -115,7 +120,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   set hass(value: Hass) { this.data = value; this.update(); }
   get hass() { return this.data as Hass; }
   connectedCallback() { this.build(); this.update(); }
-  disconnectedCallback() { if (this.armedTimer) clearTimeout(this.armedTimer); }
+  disconnectedCallback() { if (this.armedTimer) clearTimeout(this.armedTimer); if (this.pending) clearTimeout(this.pending.timer); this.pending = undefined; }
   getCardSize() { return 6; }
   getGridOptions() { return { columns: 12, rows: 5, min_columns: 6, min_rows: 4 }; }
   static getStubConfig(hass: Hass) {
@@ -266,11 +271,11 @@ export class FlatwhiteTeslaCard extends HTMLElement {
         {
           id: 'lock', needs: locked ? 'unlock_btn' : 'lock_btn', label: !known(doors) ? 'Lock' : locked ? 'Locked' : 'Unlocked',
           glyph: !known(doors) ? 'mdi:lock-question' : locked ? 'mdi:lock' : 'mdi:lock-open-variant', active: locked,
-          run: press(locked ? 'unlock_btn' : 'lock_btn'), confirm: locked ? 'Tap again to unlock' : undefined,
+          run: press(locked ? 'unlock_btn' : 'lock_btn'), confirm: locked ? 'Tap again to unlock' : undefined, watch: this.eid('doors'),
         },
-        { id: 'climate', needs: precond ? 'precond_stop' : 'precond_start', label: precond ? 'Climate on' : 'Climate', glyph: 'mdi:fan', active: precond, run: press(precond ? 'precond_stop' : 'precond_start') },
-        { id: 'charge', needs: charging ? 'charge_stop' : 'charge_start', label: charging ? 'Charging' : 'Charge', glyph: 'mdi:ev-station', active: charging, run: press(charging ? 'charge_stop' : 'charge_start'), confirm: charging ? 'Tap again to stop charging' : undefined },
-        { id: 'limit', needs: limitOn ? 'limit_off_btn' : 'limit_on_btn', label: `Limit ${STELLANTIS_LIMIT}%`, glyph: 'mdi:battery-charging-80', active: limitOn, run: press(limitOn ? 'limit_off_btn' : 'limit_on_btn') },
+        { id: 'climate', needs: precond ? 'precond_stop' : 'precond_start', label: precond ? 'Climate on' : 'Climate', glyph: 'mdi:fan', active: precond, run: press(precond ? 'precond_stop' : 'precond_start'), watch: this.eid('precond') },
+        { id: 'charge', needs: charging ? 'charge_stop' : 'charge_start', label: charging ? 'Charging' : 'Charge', glyph: 'mdi:ev-station', active: charging, run: press(charging ? 'charge_stop' : 'charge_start'), confirm: charging ? 'Tap again to stop charging' : undefined, watch: this.eid('charging') },
+        { id: 'limit', needs: limitOn ? 'limit_off_btn' : 'limit_on_btn', label: `Limit ${STELLANTIS_LIMIT}%`, glyph: 'mdi:battery-charging-80', active: limitOn, run: press(limitOn ? 'limit_off_btn' : 'limit_on_btn'), watch: this.eid('limit_on') },
       ];
       return list.filter((a) => this.ids[a.needs]);
     }
@@ -311,7 +316,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private async press(action: Action) {
-    if (this.busy) return;
+    if (this.busy || this.pending) return;
     if (action.confirm && this.armed !== action.id) {
       this.armed = action.id;
       if (this.armedTimer) clearTimeout(this.armedTimer);
@@ -323,8 +328,21 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     this.busy = action.id;
     this.setError('');
     this.update();
+    const watched = action.watch ? this.data?.states[action.watch]?.state : undefined;
     try {
       await action.run();
+      // The car confirms in its own time (seconds to a minute): keep saying so until the watched state changes.
+      if (action.watch) {
+        const entity = action.watch;
+        this.pending = {
+          id: action.id, entity, state: watched,
+          timer: setTimeout(() => {
+            this.pending = undefined;
+            this.setError(`No answer from the car yet. ${action.label} may still go through.`);
+            this.update();
+          }, PENDING_MS),
+        };
+      }
     } catch (err) {
       const message = `${action.label} didn't go through: ${(err as Error)?.message || 'the car may be asleep'}`;
       this.setError(message);
@@ -342,9 +360,13 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private renderActions() {
+    // The car confirmed the pending command once its watched state moved.
+    if (this.pending && this.data?.states[this.pending.entity]?.state !== this.pending.state) { clearTimeout(this.pending.timer); this.pending = undefined; }
     const list = this.actions();
     const host = this.nodes.actions;
     host.dataset.count = String(list.length);
+    // Actions can come and go (a car without an unlock button, once locked): drop the buttons no longer offered.
+    for (const [id, b] of Object.entries(this.actionButtons)) if (!list.some((a) => a.id === id)) { b.remove(); delete this.actionButtons[id]; }
     for (const action of list) {
       let b = this.actionButtons[action.id];
       if (!b) {
@@ -361,12 +383,13 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       b.classList.toggle('active', !!action.active);
       b.classList.toggle('armed', armed);
       b.querySelector('ha-icon')?.setAttribute('icon', action.glyph);
-      const text = armed && action.confirm ? 'Confirm' : action.label;
+      const sending = this.pending?.id === action.id;
+      const text = sending ? 'Sending…' : armed && action.confirm ? 'Confirm' : action.label;
       setText(b.querySelector('.label')!, text);
-      b.setAttribute('aria-label', armed && action.confirm ? action.confirm : action.label);
+      b.setAttribute('aria-label', sending ? `${action.label}: waiting for the car` : armed && action.confirm ? action.confirm : action.label);
       b.setAttribute('aria-pressed', String(!!action.active));
-      b.disabled = !connected(this.data) || (!!this.busy && this.busy !== action.id);
-      b.classList.toggle('busy', this.busy === action.id);
+      b.disabled = !connected(this.data) || (!!this.busy && this.busy !== action.id) || (!!this.pending && !sending);
+      b.classList.toggle('busy', this.busy === action.id || sending);
     }
   }
 
@@ -409,9 +432,14 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     n.where.hidden = !where || where === 'unknown' || where === 'unavailable';
 
     // Stellantis serves a picture of the actual car on its tracker; Tesla uses the bundled photo.
+    // That picture is a photo with its own background, so it gets a rounded frame instead of the cut-out's shadow.
+    // Without one, a Stellantis car shows the drawn car: car.webp is the household's own (often a different) car.
     const picture = stellantis ? tracker?.attributes.entity_picture : undefined;
+    const ownPicture = typeof picture === 'string' && !!picture;
+    n.car.classList.toggle('photo', ownPicture);
     const img = n.car.querySelector('img');
-    if (img) bindPhoto(img, typeof picture === 'string' && picture ? picture : photoUrl('car.webp'), n.carFallback);
+    if (img && (ownPicture || !stellantis)) bindPhoto(img, ownPicture ? picture : photoUrl('car.webp'), n.carFallback);
+    else if (img) { img.dataset.photo = ''; img.hidden = true; img.removeAttribute('src'); img.style.removeProperty('aspect-ratio'); n.carFallback.hidden = false; }
 
     n.car.classList.toggle('charging', isCharging);
     n.car.classList.toggle('asleep', !awake);
@@ -447,10 +475,10 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       // Tesla reports kW; Stellantis a rate in its own unit (often km/h of range added).
       const rate = this.e('power');
       const value = Number.parseFloat(rate?.state ?? '');
-      const power = Number.isFinite(value) && value > 0 ? `${value} ${rate?.attributes.unit_of_measurement || 'kW'}` : '';
+      const lang = this.data?.locale?.language || undefined;
+      const power = Number.isFinite(value) && value > 0 ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)} ${rate?.attributes.unit_of_measurement || 'kW'}` : '';
       const full = this.e('full')?.state;
-      const fullAt = full && !Number.isNaN(Date.parse(full))
-        ? new Date(full).toLocaleTimeString(this.data?.locale?.language || undefined, { hour: '2-digit', minute: '2-digit' })
+      const fullAt = full && !Number.isNaN(Date.parse(full)) ? fullTime(new Date(full), lang)
         : full && /^\d{1,2}:\d{2}/.test(full) ? full.slice(0, 5) : '';
       return ['Charging', power, fullAt ? `full at ${fullAt}` : ''].filter(Boolean).join(' · ');
     }
@@ -459,5 +487,10 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     if (charge === 'disconnected') return `Not plugged in${limitText}`;
     return limitText ? `Charge limit ${Math.round(limit!)}%` : '';
   }
+}
+/** "15:06" today, "Sun 15:06" on another day. */
+export function fullTime(at: Date, lang?: string, now = new Date()) {
+  const sameDay = at.toDateString() === now.toDateString();
+  return new Intl.DateTimeFormat(lang, sameDay ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(at);
 }
 function known(state?: string) { return !!state && state !== 'unknown' && state !== 'unavailable'; }

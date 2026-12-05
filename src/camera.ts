@@ -35,12 +35,21 @@ export function detectState(person?: string, pet?: string): Detect {
   const on = (s?: string) => !!s && s !== 'off' && s !== 'unknown' && s !== 'unavailable';
   return on(person) && on(pet) ? 'both' : on(person) ? 'people' : on(pet) ? 'pets' : 'off';
 }
-/** The option to use for "on": what it was before if it wasn't off, else normal, else any non-off option. */
-export function onOption(entity?: Entity) {
+/** The option to use for "on": the current one if it isn't off, else the one used before turning it off, else normal, else any non-off option. */
+export function onOption(entity?: Entity, before?: string) {
   const options: string[] = Array.isArray(entity?.attributes.options) ? entity!.attributes.options : [];
   const s = entity?.state;
   if (s && s !== 'off' && options.includes(s)) return s;
+  if (before && before !== 'off' && options.includes(before)) return before;
   return options.includes('normal') ? 'normal' : options.find((o) => o !== 'off') ?? 'normal';
+}
+/** Each detection's sensitivity from before it was turned off (by entity id), so turning it back on restores it. */
+const SENSITIVITY_KEY = 'flatwhite-camera-sensitivity';
+function sensitivities(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(SENSITIVITY_KEY) || '{}') || {}; } catch { return {}; }
+}
+function rememberSensitivity(entity: string, option: string) {
+  try { localStorage.setItem(SENSITIVITY_KEY, JSON.stringify({ ...sensitivities(), [entity]: option })); } catch { /* private mode: it falls back to normal */ }
 }
 /** Which of the camera's event sensors are on, as a short phrase ("Person", "Motion and pet"). */
 export function cameraEvents(hass: Hass, config?: CameraConfig) {
@@ -51,7 +60,9 @@ export function cameraEvents(hass: Hass, config?: CameraConfig) {
     return /person|people|human/.test(text) ? 'person' : /pet|dog|cat|animal/.test(text) ? 'pet' : /vehicle|car/.test(text) ? 'vehicle' : 'motion';
   };
   const order = ['person', 'pet', 'vehicle', 'motion'];
-  const words = [...new Set(on.map(kind))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  let words = [...new Set(on.map(kind))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  // A person or pet is also motion: name the more specific thing only.
+  if (words.length > 1) words = words.filter((w) => w !== 'motion');
   if (!words.length) return '';
   const phrase = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
@@ -216,11 +227,13 @@ export class FlatwhiteCameraCard extends HTMLElement {
     const person = this.e('select', 'person_detection');
     const pet = this.e('select', 'pet_detection');
     const motion = this.e('select', 'motion_detection');
-    const want = (entity: Entity | undefined, on: boolean) => entity ? [{ entity_id: entity.entity_id, option: on ? onOption(entity) : 'off', state: entity.state }] : [];
-    // People / pets / both choose the AI detections; off turns every detection off, motion included.
-    const changes = [...want(person, value === 'people' || value === 'both'), ...want(pet, value === 'pets' || value === 'both'), ...(value === 'off' ? want(motion, false) : [])]
+    const before = sensitivities();
+    const want = (entity: Entity | undefined, on: boolean) => entity ? [{ entity_id: entity.entity_id, option: on ? onOption(entity, before[entity.entity_id]) : 'off', state: entity.state }] : [];
+    // People / pets / both choose the AI detections and keep motion on; off turns every detection off, motion included.
+    const changes = [...want(person, value === 'people' || value === 'both'), ...want(pet, value === 'pets' || value === 'both'), ...want(motion, value !== 'off')]
       .filter((c) => c.option !== c.state);
     if (!changes.length) return;
+    for (const c of changes) if (c.option === 'off' && c.state && c.state !== 'off' && c.state !== 'unknown' && c.state !== 'unavailable') rememberSensitivity(c.entity_id, c.state);
     await this.call('detect', '', '', {}, () => Promise.all(changes.map((c) => this.data!.callService('select', 'select_option', { entity_id: c.entity_id, option: c.option }))));
   }
 
@@ -312,7 +325,8 @@ export class FlatwhiteCameraCard extends HTMLElement {
     setText(n.privacy.querySelector('.privacy-label')!, privacy ? 'Private' : 'Privacy');
     n.privacy.setAttribute('aria-pressed', String(privacy));
     n.privacy.setAttribute('aria-label', privacy ? 'Privacy mode is on. Turn it off' : 'Turn privacy mode on');
-    (n.privacy as HTMLButtonElement).disabled = !connected(this.data) || (!!this.busy && this.busy !== 'privacy');
+    // An offline camera can't change its privacy mode.
+    (n.privacy as HTMLButtonElement).disabled = !connected(this.data) || !cam || cam.state === 'unavailable' || (!!this.busy && this.busy !== 'privacy');
 
     // Only stream while someone can see it.
     const play = online && !privacy && this.visible && document.visibilityState !== 'hidden';

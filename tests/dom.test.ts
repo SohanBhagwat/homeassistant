@@ -553,6 +553,12 @@ describe('Lights grouped by room', async () => {
       ['kitchen', ['Island']], ['living', ['Sofa', 'Lamp']], [undefined, ['Attic']],
     ]);
   });
+  test('a room hidden from the room bar keeps its name, after the visible ones', () => {
+    const all = [...rooms, { id: 'attic', name: 'Attic', icon: 'mdi:archive-outline' }];
+    expect(lightGroups(lights, rooms, all).map(g => [g.room?.name, g.lights.map(l => l.name)])).toEqual([
+      ['Kitchen', ['Island']], ['Living room', ['Sofa', 'Lamp']], ['Attic', ['Attic']],
+    ]);
+  });
   const ent = (entity_id: string, state: string) => ({ entity_id, state, attributes: { brightness: 200, supported_color_modes: ['brightness'] } });
   const setup = async (grouping?: 'room') => {
     const calls: unknown[][] = [];

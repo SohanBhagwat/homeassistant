@@ -65,8 +65,12 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
 
   out.weather=ids.find(id=>id==='weather.forecast_home')||ids.find(id=>id.startsWith('weather.'));
 
+  // The vacuum and the printer, found first: their own cameras (a map, a chamber camera) belong to their cards, not the camera card.
+  const vacuum=ids.find(id=>id.startsWith('vacuum.')&&visible(id));
+  const printer=find('sensor','_print_status',['bambu_lab']);
+  const shown=new Set([vacuum,printer].map(id=>id&&reg[id]?.device_id).filter(Boolean));
   // A camera's floodlight and speaker belong to the camera card, not to Lights or Listening.
-  const cameraDevices=new Set(ids.filter(id=>id.startsWith('camera.')).map(id=>reg[id]?.device_id).filter(Boolean));
+  const cameraDevices=new Set(ids.filter(id=>id.startsWith('camera.')&&!shown.has(reg[id]?.device_id)).map(id=>reg[id]?.device_id).filter(Boolean));
   const onCamera=(id:string)=>platform(id)==='tapo_control'||cameraDevices.has(reg[id]?.device_id);
 
   // Lights: every visible light in an area. Light groups are skipped: their members are already here.
@@ -93,9 +97,7 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
     const [deviceId,entities]=[...cars].find(([,e])=>e.level||e.range)||[];
     if(entities){const d=deviceId?devices[deviceId]:undefined;out.tesla={make:'stellantis',entities,name:d?.name_by_user||d?.name||d?.model||undefined};place('tesla',entities.level||entities.range);}
   }
-  const vacuum=ids.find(id=>id.startsWith('vacuum.')&&visible(id));
   if(vacuum){out.vacuum=vacuum;place('vacuum',vacuum);}
-  const printer=find('sensor','_print_status',['bambu_lab']);
   if(printer){const d=device(printer);out.printer={prefix:prefixOf(printer,'sensor','_print_status')!,name:d?.name_by_user||undefined};place('printer',printer);}
   const isDish=(id:string)=>{const d=device(id);return /dish|geschirr|vaisselle|stoviglie|vaatwas|lavavajillas/i.test([id,friendly(id),d?.name,d?.name_by_user,d?.model].join(' '));};
   const dish=find('sensor','_operation_state',['home_connect'],isDish);
@@ -111,7 +113,8 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
     place('network',ping||speed);
   }
   // Camera: a Tapo camera (tapo_control) first, for its controls; otherwise any camera, for the live view.
-  const cams=ids.filter(id=>id.startsWith('camera.')&&visible(id));const tapo=cams.filter(id=>platform(id)==='tapo_control');
+  // Cameras on a device another card already shows are left out: a robot vacuum's map, a 3D printer's chamber camera.
+  const cams=ids.filter(id=>id.startsWith('camera.')&&visible(id)&&!shown.has(reg[id]?.device_id));const tapo=cams.filter(id=>platform(id)==='tapo_control');
   const cam=tapo.find(id=>id.endsWith('_hd_stream'))||tapo[0]||cams[0];
   if(cam){
     const m=/^camera\.(.+)_(hd|sd)_stream$/.exec(cam);const dev=reg[cam]?.device_id;const d=device(cam);
