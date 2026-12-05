@@ -215,6 +215,7 @@ lights_grouping: room           # overview Lights card: a heading and an all on 
 media:
   - { entity: media_player.sonos_one, name: Sonos One, room: living_room }
   - { entity: media_player.tv, name: TV, room: living_room }
+# car: { device: YOUR_HOME_ASSISTANT_DEVICE_ID }  # choose one car when you have several
 tesla: { prefix: my_model_3, name: Model 3 }     # entity prefix, e.g. sensor.my_model_3_battery_level
 vacuum: vacuum.my_robot
 camera: { entity: camera.garden_hd_stream, prefix: garden }   # prefix: Tapo controls (switch.garden_privacy …); leave out for live view only
@@ -277,3 +278,19 @@ Flatwhite is free and made in my spare time. If it made your home a little nicer
 ## License
 
 MIT. Product names and trademarks belong to their owners. This project isn't affiliated with Apple, La Marzocco, Tesla, Dreame/Mova, Bosch, LG, Sonos or Home Assistant.
+
+### Choosing a car
+
+If your account has several cars, select the one this dashboard should show:
+
+```yaml
+type: custom:flatwhite-home-card
+car:
+  device: YOUR_HOME_ASSISTANT_DEVICE_ID
+```
+
+In Home Assistant, open **Settings → Devices & services → Devices**, open the car, and copy the device ID from the end of its URL (`/config/devices/device/<device_id>`). Use the Home Assistant device ID, not the VIN, entity ID or device name.
+
+This works with Stellantis Vehicles and the supported Tesla integrations. Only that device supplies the car's readings, picture and controls, including “Happening now” and its room placement. `exclude` still applies. If the device is missing or has no supported battery/range entity, the car card is omitted rather than choosing a different car. An explicit `car.device` takes priority over `tesla` and the older `car_battery` / `car_charging` options, and works even with `discover: false`.
+
+Leave out `car` to keep automatic selection or your existing `tesla: { prefix: … }` configuration. Each dashboard can select a different car.

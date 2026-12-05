@@ -7,7 +7,7 @@ afterEach(() => document.body.replaceChildren());
 
 const { discover } = await import('../src/discover');
 const { FlatwhiteTeslaCard, carGlance, carIds, chargeState, fullTime } = await import('../src/tesla');
-customElements.define('fw-car-test', FlatwhiteTeslaCard);
+customElements.define('flatwhite-tesla-card', FlatwhiteTeslaCard);
 
 const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
 
@@ -83,7 +83,7 @@ describe('Car card with a Stellantis car', () => {
   const setup = (over: Record<string, string> = {}) => {
     const { hass, calls } = stellantisHass(over);
     const config = discover(hass).tesla!;
-    const card = document.createElement('fw-car-test') as any;
+    const card = document.createElement('flatwhite-tesla-card') as any;
     card.setConfig(config);
     document.body.append(card);
     card.hass = hass;
@@ -125,7 +125,7 @@ describe('Car card with a Stellantis car', () => {
 
 describe('Car card with a Stellantis car: review fixes', () => {
   const mountCar = (hass: any) => {
-    const card = document.createElement('fw-car-test') as any;
+    const card = document.createElement('flatwhite-tesla-card') as any;
     card.setConfig(discover(hass).tesla!);
     document.body.append(card);
     card.hass = hass;
@@ -188,7 +188,7 @@ describe('Car card with a Tesla (unchanged)', () => {
       ent('number.m3_charge_limit', '90'), ent('sensor.m3_charging', 'charging'), ent('sensor.m3_charger_power', '11'),
       ent('binary_sensor.m3_status', 'on'), ent('lock.m3_lock', 'locked'), ent('switch.m3_sentry_mode', 'on'),
     ].map(e => [e.entity_id, e]));
-    const card = document.createElement('fw-car-test') as any;
+    const card = document.createElement('flatwhite-tesla-card') as any;
     card.setConfig({ prefix: 'm3', name: 'Model 3' });
     document.body.append(card);
     card.hass = { states, connection: { connected: true }, callService: async () => {} };
@@ -196,5 +196,67 @@ describe('Car card with a Tesla (unchanged)', () => {
     expect(root.querySelector('.status')?.textContent).toBe('Awake · Locked · Sentry on');
     expect(root.querySelector('.charge')?.textContent).toBe('Charging · 11 kW');
     expect([...root.querySelectorAll('.action .label')].map(n => n.textContent)).toEqual(['Locked', 'Climate', 'Sentry', 'Charge port', 'Frunk', 'Flash']);
+  });
+});
+
+
+describe('Choosing a car by Home Assistant device', () => {
+  function twoCars() {
+    const fixture = stellantisHass();
+    const { hass } = fixture;
+    for (const [id, state] of Object.entries(hass.states) as [string, any][]) {
+      const second = id.replace('vr3_', 'vr4_');
+      hass.states[second] = { ...state, entity_id: second };
+      hass.entities[second] = { ...hass.entities[id], entity_id: second, device_id: 'car2' };
+    }
+    hass.states['sensor.vr4_batterie'].state = '42';
+    hass.states['device_tracker.vr4_fahrzeug'].attributes = { entity_picture: '/local/stellantis_vehicles/vr4.png' };
+    hass.devices.car2 = { id: 'car2', name_by_user: 'Family car', area_id: 'garage' };
+    hass.areas.garage = { area_id: 'garage', name: 'Garage' };
+    return fixture;
+  }
+
+  test('selects either German-named car, including its placement, without mixing entities', () => {
+    const { hass } = twoCars();
+    expect(discover(hass).tesla?.name).toBe('e-208');
+    const second = discover(hass, [], { device: 'car2' });
+    expect(second.tesla?.name).toBe('Family car');
+    expect(second.placement?.tesla).toBe('garage');
+    expect(Object.values(second.tesla?.entities ?? {}).every(id => id.includes('vr4_'))).toBe(true);
+    expect(discover(hass, [], { device: 'car1' }).tesla?.name).toBe('e-208');
+    expect(discover(hass, [], { device: 'missing' }).tesla).toBeUndefined();
+    expect(discover(hass, ['sensor.vr4_batterie', 'sensor.vr4_reichweite'], { device: 'car2' }).tesla).toBeUndefined();
+  });
+
+  test('an explicit Stellantis selection wins even when a Tesla is present', () => {
+    const { hass } = twoCars();
+    hass.states['sensor.model3_battery_range'] = ent('sensor.model3_battery_range', '300');
+    hass.entities['sensor.model3_battery_range'] = { platform: 'tesla_fleet', device_id: 'tesla1' };
+    expect(discover(hass).tesla?.prefix).toBe('model3');
+    expect(discover(hass, [], { device: 'car2' }).tesla?.make).toBe('stellantis');
+    expect(discover(hass, [], { device: 'tesla1' }).tesla?.prefix).toBe('model3');
+  });
+
+  test('the home card renders and controls only the selected car, and can change selection', async () => {
+    await import('../src/index');
+    const { hass, calls } = twoCars();
+    const home = document.createElement('flatwhite-home-card') as any;
+    home.setConfig({ car: { device: 'car2' } });
+    document.body.append(home);
+    home.hass = hass;
+    const car = () => home.shadowRoot.querySelector('flatwhite-tesla-card');
+    expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('Family car');
+    expect(car()?.shadowRoot.querySelector('.level')?.textContent).toBe('42');
+    expect(car()?.shadowRoot.querySelector('.car img')?.getAttribute('data-photo')).toBe('/local/stellantis_vehicles/vr4.png');
+    const actions = car().shadowRoot.querySelectorAll('.action');
+    actions[1].click();
+    await Promise.resolve();
+    expect(calls).toEqual([['button', 'press', { entity_id: 'button.vr4_klima_start' }]]);
+    home.setConfig({ car: { device: 'car1' } });
+    expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('e-208');
+    home.setConfig({ car: { device: 'missing' }, tesla: { prefix: 'other' } });
+    expect(car()).toBeNull();
+    home.setConfig({ discover: false, car: { device: 'car2' } });
+    expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('Family car');
   });
 });
