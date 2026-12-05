@@ -131,3 +131,19 @@ test('partial energy YAML merges optional live sensors with discovered Energy se
   expect(energy.shadowRoot.querySelector('.flow-home .flow-value').textContent).toBe('500 W');
   expect(home.shadowRoot.querySelector('[data-key="energy-export"]')?.textContent).toContain('Exporting');
 });
+
+
+describe('Battery SOC without power readings', () => {
+  for(const mode of ['discovered', 'soc-only YAML'] as const) test(`${mode}: SOC remains visible and watts are not invented`, async () => {
+    const {hass}=fixture();
+    const cfg=mode==='discovered'?settings():{statistic:'sensor.import',flow:{battery_level:'sensor.soc'}};
+    const live=liveEnergy(hass,cfg);
+    expect(live.battery).toBeUndefined();expect(live.level).toBe(64);expect(live.home).toBeUndefined();
+    const card=document.createElement('flatwhite-energy-card') as any;
+    card.setConfig(cfg);document.body.append(card);card.hass=hass;await settle();
+    const root=card.shadowRoot as ShadowRoot;
+    expect(root.querySelector('.flow-battery .flow-value')?.textContent).toBe('Unavailable');
+    expect(root.querySelector('.flow-battery .flow-direction')?.textContent).toBe('64%');
+    expect(root.querySelector('.flow-battery')?.textContent).not.toContain('Idle');
+  });
+});

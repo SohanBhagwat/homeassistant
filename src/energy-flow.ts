@@ -54,7 +54,9 @@ export class EnergyFlow {
       const node = this.nodes[key]; node.hidden = !show;
       const value = live[key];
       setText(node.querySelector('.flow-value')!, powerLabel(value, hass.locale?.language));
-      const direction = value === undefined ? '' : key === 'grid' ? value < -10 ? 'Exporting' : value > 10 ? 'Importing' : 'Idle' : key === 'battery' ? `${value < -10 ? 'Charging' : value > 10 ? 'Discharging' : 'Idle'}${live.level !== undefined ? ` · ${Math.round(live.level)}%` : ''}` : '';
+      let direction = '';
+      if(key==='battery'){const state=value===undefined?'':value < -10?'Charging':value > 10?'Discharging':'Idle';direction=[state,live.level!==undefined?`${Math.round(live.level)}%`:''].filter(Boolean).join(' · ');}
+      else if(key==='grid'&&value!==undefined)direction=value < -10?'Exporting':value > 10?'Importing':'Idle';
       setText(node.querySelector('.flow-direction')!, direction);
       if (key !== 'home') {
         const path = this.paths[key]; path.toggleAttribute('hidden', !show);

@@ -56,3 +56,9 @@ This is browser integration coverage with a **fake HA backend**. `ha-card` and `
 
 
 `?energy=1` adds realistic Energy preferences with grid import/export, solar, battery and an EV charger device, plus optional live power sensors. The browser suite tests Day/Week/Month, signed power, missing sensors and statistics retry on desktop, Pixel 7 and a 320px dark layout. Numbers are illustrative. History requests return hourly or daily statistics and do not call a real Home Assistant server.
+
+To measure scrolling with the energy diagram in view, including its visibility-gated line motion, run:
+
+```sh
+E2E_OUTPUT=artifacts/energy-perf bun run test:e2e --perf-only --energy-perf
+```

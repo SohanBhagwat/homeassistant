@@ -219,6 +219,12 @@ async function energyScenario(name, options) {
   await poll(()=>energy.locator('.empty').textContent(),s=>!s.includes('Simulated statistics failure'),'Grid error recovers');
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
   assert.equal(overflow,false); assert.deepEqual(errors,[]);
+  await configure(page,{energy:{flow:{solar:'sensor.solar_power'}}});
+  await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
+  await text(energy.locator('.flow-battery .flow-direction'),'64%');
+  await configure(page,{discover:false,energy:{statistic:'sensor.grid_import',flow:{battery_level:'sensor.battery_soc'}}});
+  await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
+  await text(energy.locator('.flow-battery .flow-direction'),'64%');
   report.scenarios.push({name:`${name}-energy`,result:'passed',checks:['Energy settings discovery with partial YAML','live signs and units','matching period totals including devices','Day/Week/Month','offline/missing readings','statistics error recovery','no horizontal overflow']});
   await context.close();
 }
@@ -242,18 +248,19 @@ async function performance(churn, nolens) {
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await cdp.send('Performance.enable');
-  await page.goto(`${server.url}/?extra=1&device=car2&carOrder=selected-first&churn=${churn}${nolens ? '&nolens' : ''}${bundleQuery}`);
+  await page.goto(`${server.url}/?extra=1&device=car2&carOrder=selected-first&churn=${churn}${process.argv.includes('--energy-perf')?'&energy=1':''}${nolens ? '&nolens' : ''}${bundleQuery}`);
   await page.waitForFunction(() => window.harness?.ready);
+  if(process.argv.includes('--energy-perf'))await reveal(page,page.locator('flatwhite-energy-card'));
   await page.waitForTimeout(500);
   const lensCount = await page.locator('.lensed').count();
   assert(nolens ? lensCount === 0 : lensCount > 0, `Refraction variant mismatch: ${lensCount}`);
-  const label = `pixel7-cpu4-churn${churn}-${nolens ? 'nolens' : 'lens'}`;
+  const label = `pixel7-cpu4-churn${churn}-${nolens ? 'nolens' : 'lens'}${process.argv.includes('--energy-perf')?'-energy':''}`;
   await browser.startTracing(page, { path: `${output}/${label}.trace.json`, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking', 'blink', 'cc', 'toplevel'] });
-  await page.evaluate(() => { scrollTo(0, 0); harness.resetFrames(); });
+  await page.evaluate(energy=>{if(!energy)scrollTo(0,0);harness.resetFrames();},process.argv.includes('--energy-perf'));
   const before = await cdp.send('Performance.getMetrics');
   const begin = Date.now();
   const scrolls = [];
-  for (const distance of [-500, -500, -500, -500]) {
+  for (const distance of process.argv.includes('--energy-perf')?[-350,350,-350,350]:[-500,-500,-500,-500]) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 5, y: 500 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 480 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 450 }] });

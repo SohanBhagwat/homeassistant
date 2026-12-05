@@ -77,7 +77,7 @@ export function liveEnergy(hass: Hass, config: FlowInput) {
   const s = config.sources, f = config.flow;
   const grid = config.power ? watts(hass, config.power) : sumPower(hass, s?.live.grid || [], undefined);
   const solar = f?.solar ? watts(hass, f.solar) : sumPower(hass, s?.live.solar || [], s?.solar.length ? undefined : 0);
-  const battery = f?.battery ? watts(hass, f.battery) : sumPower(hass, s?.live.battery || [], s?.discharge.length || s?.charge.length ? undefined : 0);
+  const battery = f?.battery ? watts(hass, f.battery) : sumPower(hass, s?.live.battery || [], s?.discharge.length || s?.charge.length || s?.live.levels.length || f?.battery_level ? undefined : 0);
   const measured = sumPower(hass, s?.live.home || [], undefined);
   const balance = grid !== undefined && solar !== undefined && battery !== undefined ? grid + solar + battery : undefined;
   const home = measured ?? (balance !== undefined && balance >= -1 ? Math.max(0, balance) : undefined);
