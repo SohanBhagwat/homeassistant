@@ -260,6 +260,17 @@ describe('Choosing a car by Home Assistant device', () => {
     expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('Family car');
   });
 
+  test('uses the model for VIN device names, preserving explicit user names', () => {
+    const { hass } = twoCars();
+    hass.devices.car1 = { ...hass.devices.car1, name: 'VF3ABCD1234567890', model: 'Peugeot e-208' };
+    expect(discover(hass).tesla?.name).toBe('Peugeot e-208');
+    hass.devices = { ...hass.devices, car1: { ...hass.devices.car1, name_by_user: 'My car' } };
+    expect(discover(hass).tesla?.name).toBe('My car');
+    hass.devices = { ...hass.devices, car1: { ...hass.devices.car1, name_by_user: undefined, model: undefined } };
+    expect(discover(hass).tesla?.name).toBeUndefined();
+    expect(discover(hass).tesla?.vehicles?.[0].name).toBeUndefined();
+  });
+
   test('each car keeps its own controls, pending command and unlock confirmation', async () => {
     const { hass, calls } = twoCars();
     const config = discover(hass).tesla!;
