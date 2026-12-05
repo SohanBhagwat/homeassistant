@@ -115,7 +115,13 @@ That's it: Flatwhite builds itself from your Home Assistant (see [What it finds 
 
 Each release is also published to npm as [`flatwhite-ha`](https://www.npmjs.com/package/flatwhite-ha), so you can load it straight from jsDelivr:
 
-1. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**): URL `https://cdn.jsdelivr.net/npm/flatwhite-ha@1/dist/flatwhite-home.js`, type **JavaScript module**. `@1` follows the latest 1.x release; pin an exact version such as `@1.4.1` if you prefer to update by hand.
+1. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**) with type **JavaScript module** and this URL:
+
+   ```
+   https://cdn.jsdelivr.net/npm/flatwhite-ha@1/dist/flatwhite-home.js
+   ```
+
+   `@1` follows the latest 1.x release; pin an exact version such as `@1.4.1` if you prefer to update by hand.
 2. Create the dashboard as in step 3 above.
 
 This needs the device showing the dashboard to reach the internet; use HACS or the by-hand install for a fully local setup.
