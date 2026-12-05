@@ -192,6 +192,7 @@ async function energyScenario(name, options) {
   const home=page.locator('flatwhite-home-card'),energy=home.locator('flatwhite-energy-card');
   await energy.waitFor(); await reveal(page,energy);
   await text(energy.locator('.flow-home .flow-value'),'500 W');
+  assert.equal(await energy.locator('.controls').evaluate(e=>{const box=e.getBoundingClientRect();return [...e.querySelectorAll('button')].every(b=>{const r=b.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1;});}),true,'All period controls fit inside the card');
   await text(energy.locator('.flow-battery .flow-direction'),'Charging · 64%');
   await poll(()=>energy.locator('.flow-totals dd').count(),n=>n===8,'Source totals load');
   await text(home.locator('[data-key="energy-export"]'),'Exporting to the grid');

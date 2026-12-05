@@ -169,3 +169,8 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
   .flow-period, .flow-totals, .flow-note, .energy-flow > .retry { grid-column: 2; }
 }
 .energy:has(.flow-host:not([hidden])) .kwh { font-size: 36px; }
+@container (max-width: 420px) {
+  .controls { gap: 4px; }
+  .view { padding: 0 10px; }
+  .step { width: 32px; height: 32px; }
+}
