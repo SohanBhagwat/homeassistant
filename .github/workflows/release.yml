@@ -44,15 +44,17 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/flatwhite-home.js --clobber
           else
-            gh release create "$TAG" dist/flatwhite-home.js --title "Flatwhite ${TAG#v}" --generate-notes
+            # A version with a "-" (1.5.0-beta.2) is a pre-release: HACS only offers it with "Show beta versions" on.
+            PRE=""; case "$TAG" in *-*) PRE="--prerelease";; esac
+            gh release create "$TAG" dist/flatwhite-home.js --title "Flatwhite ${TAG#v}" --generate-notes $PRE
           fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - name: Publish to npm
-        # Uses npm trusted publishing (OIDC) once it is set up for flatwhite-ha on npmjs.com;
-        # until then, an NPM_TOKEN repository secret works for the first release.
+        # npm trusted publishing (OIDC) for flatwhite-ha → this workflow; an NPM_TOKEN secret is only a fallback.
+        # Pre-releases go under the "next" dist-tag, so `latest` (and jsDelivr's @1) stay on the last stable release.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -61,5 +63,6 @@ jobs:
           if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
             echo "$NAME@$VERSION is already on npm, skipping."
           else
-            npm publish --provenance --access public --ignore-scripts
+            case "$VERSION" in *-*) DIST_TAG=next;; *) DIST_TAG=latest;; esac
+            npm publish --provenance --access public --ignore-scripts --tag "$DIST_TAG"
           fi
