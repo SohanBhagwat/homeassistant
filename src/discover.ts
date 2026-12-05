@@ -1,4 +1,5 @@
 import type {Hass} from './types';
+import {energyFromPreferences,type EnergySettings} from './energy-sources';
 import {STELLANTIS,type CarKey,type TeslaConfig} from './tesla';
 
 /**
@@ -17,7 +18,7 @@ export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
   tesla?:TeslaConfig;vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
   network?:{ping?:string;speedtest?:string;dns?:string;devices?:{prefix:string;name?:string;icon?:string}[]};
-  energy?:{statistic:string;cost?:string;power?:string};
+  energy?:EnergySettings;
   camera?:{entity:string;prefix?:string;name?:string;events?:string[]};
   placement?:Partial<Record<Card,string>>;
 }
@@ -26,9 +27,14 @@ export interface Discovered {
  * The grid meter chosen in Settings → Energy. It comes from a websocket call, so it is loaded once
  * per connection and `onReady` runs when it arrives; until then discovery simply has no energy.
  */
-let energyPrefs:any;let energyLoading:unknown;
-export function loadEnergy(hass:Hass,onReady:()=>void){if(!hass.callWS||energyLoading===hass.connection)return;energyLoading=hass.connection;hass.callWS({type:'energy/get_prefs'}).then(p=>{energyPrefs=p;cache=undefined;onReady();},()=>{});}
-function energyFrom(prefs:any){for(const src of prefs?.energy_sources||[]){if(src.type!=='grid')continue;const from=src.flow_from?.[0]||src;const statistic=from.stat_energy_from;if(!statistic)continue;const power=[src.stat_rate,src.power?.[0]?.stat_rate,from.stat_rate].find((x:any)=>typeof x==='string'&&x.startsWith('sensor.'));return {statistic,cost:from.stat_cost||undefined,power};}return undefined;}
+let energyPrefs:any;let energyLoading:unknown;let energyWaiters=new Set<()=>void>();let energyFailed=false;
+export function loadEnergy(hass:Hass,onReady:()=>void){
+  if(!hass.callWS)return;const owner=hass.connection||hass.callWS;
+  if(energyLoading===owner){if(energyPrefs===undefined&&!energyFailed)energyWaiters.add(onReady);return;}
+  energyLoading=owner;energyPrefs=undefined;energyFailed=false;energyWaiters=new Set([onReady]);cache=undefined;
+  hass.callWS({type:'energy/get_prefs'}).then(p=>{if(energyLoading!==owner)return;energyPrefs=p;cache=undefined;const ready=[...energyWaiters];energyWaiters.clear();for(const callback of ready)callback();},()=>{if(energyLoading===owner){energyFailed=true;energyWaiters.clear();}});
+}
+
 
 const ROOM_ICONS:[RegExp,string][]=[
   [/living|lounge|salon|soggiorno|wohnzimmer|sitting/i,'mdi:sofa-outline'],[/kitchen|cucina|küche|keuken|cuisine/i,'mdi:countertop-outline'],
@@ -129,7 +135,7 @@ function run(hass:Hass,exclude:Set<string>,car?:CarSelection):Discovered{
     out.camera={entity:cam,prefix:platform(cam)==='tapo_control'&&m?m[1]:undefined,name:d?.name_by_user||d?.name||undefined,events:events.length?events:undefined};
     place('camera',cam);
   }
-  out.energy=energyFrom(energyPrefs);
+  out.energy=energyFromPreferences(energyPrefs);
   if(Object.keys(placement).length)out.placement=placement;
 
   // Rooms: the areas that have something to show, in Home Assistant's own order (floor by floor when floors are set up).

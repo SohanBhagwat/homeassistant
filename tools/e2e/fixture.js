@@ -4,7 +4,8 @@ if (params.has('nolens')) {
   window.matchMedia = query => query.includes('prefers-reduced-transparency') ? { ...original(query), matches: true, addEventListener() {}, removeEventListener() {} } : original(query);
 }
 customElements.define('ha-card', class extends HTMLElement {});
-customElements.define('ha-icon', class extends HTMLElement {});
+const {HarnessIcon}=await import('./icons.js');
+customElements.define('ha-icon', HarnessIcon);
 await import(params.get('bundle') || '/dist/flatwhite-home.js');
 const states = {}, entities = {}, devices = {};
 const areas = Object.fromEntries(['living', 'kitchen', 'garage'].map((id, i) => [id, { area_id: id, name: ['Living room', 'Kitchen', 'Garage'][i] }]));
@@ -54,13 +55,35 @@ if (params.get('extra') === '1') {
   ];
   for (const [id, state, attrs] of cameraRows) add(id, state, attrs, { platform: 'tapo_control', device_id: 'cam' });
 }
+const energyPrefs = { energy_sources: [
+  {type:'grid',stat_energy_from:'sensor.grid_import',stat_energy_to:'sensor.grid_export',stat_rate:'sensor.grid_power'},
+  {type:'solar',stat_energy_from:'sensor.solar_energy'},
+  {type:'battery',stat_energy_from:'sensor.battery_out',stat_energy_to:'sensor.battery_in',stat_soc:'sensor.battery_soc'},
+], device_consumption:[{stat_consumption:'sensor.ev_energy',name:'EV charger'}] };
+if (params.has('energy')) {
+  for(const [id,state,unit] of [['sensor.grid_power','-200','W'],['sensor.solar_power','1.2','kW'],['sensor.battery_power','-500','W'],['sensor.battery_soc','64','%'],['sensor.wallbox_power','0','W']]) add(id,state,{unit_of_measurement:unit});
+}
+const statisticRequests = [];
+let rejectStats = false;
 const calls = [];
 let rejectNext = false;
 const card = document.createElement('flatwhite-home-card');
 const config = params.get('extra') === '1' ? { lights_grouping: 'room' } : {};
+if (params.has('energy')) config.energy = {flow:{solar:'sensor.solar_power',battery:'sensor.battery_power',charger:'sensor.wallbox_power'}};
 if (params.has('device')) config.car = { device: params.get('device') };
 const hass = {
-  states, entities, devices, areas, floors: {}, user: { name: 'Sam' }, locale: { language: 'en-IE' }, themes: { darkMode: false }, connection: { connected: true },
+  states, entities, devices, areas, floors: {}, user: { name: 'Sam' }, locale: { language: 'en-IE' }, themes: { darkMode: params.has('dark') }, connection: { connected: true },
+  async callWS(request) {
+    if(request.type==='energy/get_prefs') return params.has('energy') ? energyPrefs : {};
+    if(request.type==='recorder/statistics_during_period') {
+      statisticRequests.push(request);
+      if(rejectStats)throw new Error('Simulated statistics failure');
+      const rates={'sensor.grid_import':.2,'sensor.grid_export':.1,'sensor.solar_energy':.6,'sensor.battery_out':.1,'sensor.battery_in':.2,'sensor.ev_energy':.1};
+      const from=+new Date(request.start_time),to=+new Date(request.end_time),hour=request.period==='day'?86400000:3600000;
+      return Object.fromEntries(request.statistic_ids.map(id=>[id,Array.from({length:Math.max(0,Math.ceil((to-from)/hour))},(_,i)=>({start:from+i*hour,change:(rates[id]||0)*(hour/3600000)})).filter(p=>new Date(p.start).setHours(0,0,0,0)<new Date().setHours(0,0,0,0))]));
+    }
+    return {};
+  },
   async callService(domain, service, data) {
     calls.push({ domain, service, data });
     if (rejectNext) { rejectNext = false; throw new Error('Simulated service failure'); }
@@ -83,7 +106,7 @@ function patch(id, state) { states[id] = { ...states[id], state }; publish(); }
 card.setConfig(config);
 document.body.append(card);
 publish();
-window.harness = { card, calls, states, config, patch, configure(next) { card.setConfig(next); publish(); }, rejectNext() { rejectNext = true; }, clearCalls() { calls.length = 0; } };
+window.harness = { card, calls, states, config, statisticRequests, failStatistics(value) { rejectStats = value; }, patch, configure(next) { card.setConfig(next); publish(); }, rejectNext() { rejectNext = true; }, clearCalls() { calls.length = 0; } };
 const churn = Number(params.get('churn')) || 0;
 if (churn) setInterval(() => { const i = Math.floor(Math.random() * 40); patch(`sensor.unrelated_${i}`, String(Number(states[`sensor.unrelated_${i}`].state) + 1)); }, 1000 / churn);
 let frames = [];

@@ -52,4 +52,7 @@ Open the printed loopback URL. Query parameters:
 
 ## Boundaries
 
-This is browser integration coverage with a **fake HA backend**. `ha-card` and `ha-icon` are stubs. Photos and camera snapshots are placeholders. The real `ha-camera-stream`, authentication, websocket entity registries, Tapo hardware and Stellantis command processing are not exercised. Pixel 7 is emulation; physical Android and iOS still require manual testing. A passing run supports reviewing/merging the implementation and trying a beta, but does not establish physical-device compatibility.
+This is browser integration coverage with a **fake HA backend**. `ha-card` and `ha-icon` are stubs; the icon stub renders the real MDI paths for visual review. Individual-card screenshots temporarily hide the fixed room dock so it does not cover the captured card. Photos and camera snapshots are placeholders. The real `ha-camera-stream`, authentication, websocket entity registries, Tapo hardware and Stellantis command processing are not exercised. Pixel 7 is emulation; physical Android and iOS still require manual testing. A passing run supports reviewing/merging the implementation and trying a beta, but does not establish physical-device compatibility.
+
+
+`?energy=1` adds realistic Energy preferences with grid import/export, solar, battery and an EV charger device, plus optional live power sensors. The browser suite tests Day/Week/Month, signed power, missing sensors and statistics retry on desktop, Pixel 7 and a 320px dark layout. Numbers are illustrative. History requests return hourly or daily statistics and do not call a real Home Assistant server.

@@ -280,6 +280,31 @@ This works with Stellantis Vehicles and the supported Tesla integrations. The cu
 
 Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car. If an integration uses a VIN as the default device name, the model is shown instead; a name you set in Home Assistant is always respected.
 
+
+### Solar, battery and EV energy
+
+When Home Assistant’s **Settings → Energy** includes solar, battery, export or individual devices, Electricity adds a live source diagram and totals for the selected Day, Week or Month. The existing chart is labelled **Grid import**; home consumption also includes solar and battery discharge, minus export and battery charging. Device consumption is already part of home consumption.
+
+Where Energy settings do not include live power sensors, add only the sensors you need:
+
+```yaml
+energy:
+  power: sensor.grid_power          # W or kW, positive import / negative export
+  flow:
+    solar: sensor.solar_power       # W or kW, positive generation
+    battery: sensor.battery_power   # W or kW, positive discharge / negative charge
+    battery_level: sensor.battery_soc  # percent
+    charger: sensor.wallbox_power   # W or kW
+```
+
+You can omit `statistic` here: discovery fills it and all source statistics from Energy settings. Existing explicit meter and tariff-band configuration still works. A configured grid-import statistic is required. With `discover: false`, specify the meter's `statistic` explicitly; optional live sensors still work, while automatic source totals require discovery.
+
+Missing live readings show **Unavailable**. A home-power estimate appears only when all configured source powers are available (or a home-power sensor is configured in Energy settings). For several batteries, use `battery_level` to select a meaningful combined SOC sensor; an unweighted average is not shown.
+
+History follows the grid meter’s latest reported day, so delayed meters remain supported. Home consumption and estimated self-sufficiency are shown only when the configured sources have matching hourly readings. Individual source totals can still be displayed while waiting for matching readings. Self-sufficiency estimates independence from direct grid import during the selected period, not the renewable origin of energy stored in a battery. Flow motion pauses offscreen and respects reduced-motion settings.
+
+Schema and sign conventions were checked against [Home Assistant’s Energy types](https://github.com/home-assistant/frontend/blob/dev/src/data/energy.ts) and [power distribution](https://github.com/home-assistant/frontend/blob/dev/src/panels/lovelace/cards/energy/hui-power-sankey-card.ts).
+
 ## Development
 
 ```bash
