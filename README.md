@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/flatwhiteflow/flatwhite-ha?style=flat&label=release&labelColor=3a2f27&color=b9814a" alt="Latest release"></a>
+  <a href="https://www.npmjs.com/package/flatwhite-ha"><img src="https://img.shields.io/npm/v/flatwhite-ha?style=flat&label=npm&labelColor=3a2f27&color=b9814a" alt="flatwhite-ha on npm"></a>
   <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=flatwhiteflow&repository=flatwhite-ha&category=plugin"><img src="https://img.shields.io/badge/HACS-custom-8a7564?style=flat&labelColor=3a2f27" alt="HACS custom repository"></a>
   <a href="https://www.home-assistant.io"><img src="https://img.shields.io/badge/Home%20Assistant-dashboard-8a7564?style=flat&logo=homeassistant&logoColor=white&labelColor=3a2f27" alt="Home Assistant dashboard"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/flatwhiteflow/flatwhite-ha?style=flat&labelColor=3a2f27&color=8a7564" alt="MIT license"></a>
@@ -109,6 +110,15 @@ That's it: Flatwhite builds itself from your Home Assistant (see [What it finds 
 1. Download `flatwhite-home.js` from the latest [release](../../releases/latest) and copy it to `config/www/flatwhite-home/flatwhite-home.js`.
 2. Add it as a dashboard resource (**Settings → Dashboards → ⋮ → Resources**): URL `/local/flatwhite-home/flatwhite-home.js`, type **JavaScript module**. After replacing the file later, add `?v=2` (then `?v=3`…) to that URL so phones and tablets fetch the new one.
 3. Create the dashboard as in step 3 above.
+
+### From the CDN (no download)
+
+Each release is also published to npm as [`flatwhite-ha`](https://www.npmjs.com/package/flatwhite-ha), so you can load it straight from jsDelivr:
+
+1. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**): URL `https://cdn.jsdelivr.net/npm/flatwhite-ha@1/dist/flatwhite-home.js`, type **JavaScript module**. `@1` follows the latest 1.x release; pin an exact version such as `@1.4.1` if you prefer to update by hand.
+2. Create the dashboard as in step 3 above.
+
+This needs the device showing the dashboard to reach the internet; use HACS or the by-hand install for a fully local setup.
 
 ## Your own photos
 
