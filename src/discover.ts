@@ -11,6 +11,8 @@ export interface Room {id:string;name:string;icon:string;}
 export interface Light {entity:string;name:string;room:string;icon?:string;door?:string;}
 export interface Media {entity:string;name:string;room:string;}
 type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy'|'camera';
+/** Select exactly one Home Assistant car device; an unmatched selection never falls back to another car. */
+export interface CarSelection {device:string;}
 export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
   tesla?:{prefix?:string;name?:string;make?:'stellantis';entities?:Partial<Record<CarKey,string>>};vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
@@ -38,16 +40,16 @@ const ROOM_ICONS:[RegExp,string][]=[
 const LIGHT_ICONS:[RegExp,string][]=[[/strip|led|tape/i,'mdi:led-strip-variant'],[/ceiling|pendant|chandelier/i,'mdi:ceiling-light-outline'],[/desk/i,'mdi:desk-lamp'],[/floor/i,'mdi:floor-lamp-outline'],[/lamp/i,'mdi:lamp-outline'],[/spot/i,'mdi:light-recessed'],[/wall|sconce/i,'mdi:wall-sconce-flat-outline'],[/bulb/i,'mdi:lightbulb-outline']];
 const pick=(rules:[RegExp,string][],text:string,fallback:string)=>rules.find(([re])=>re.test(text))?.[1]??fallback;
 
-let cache:{key:unknown[];exclude:string;result:Discovered}|undefined;
+let cache:{key:unknown[];exclude:string;car?:string;result:Discovered}|undefined;
 
-export function discover(hass:Hass,exclude:string[]=[]):Discovered{
+export function discover(hass:Hass,exclude:string[]=[],car?:CarSelection):Discovered{
   const key=[hass.entities,hass.devices,hass.areas,hass.floors,Object.keys(hass.states).length];
   const ex=exclude.join('|');
-  if(cache&&cache.exclude===ex&&cache.key.every((k,i)=>k===key[i]))return cache.result;
-  const result=run(hass,new Set(exclude));cache={key,exclude:ex,result};return result;
+  if(cache&&cache.exclude===ex&&cache.car===car?.device&&cache.key.every((k,i)=>k===key[i]))return cache.result;
+  const result=run(hass,new Set(exclude),car);cache={key,exclude:ex,car:car?.device,result};return result;
 }
 
-function run(hass:Hass,exclude:Set<string>):Discovered{
+function run(hass:Hass,exclude:Set<string>,car?:CarSelection):Discovered{
   const reg=hass.entities||{},devices=hass.devices||{},areas=hass.areas||{},floors=hass.floors||{};
   const ids=Object.keys(hass.states).filter(id=>!exclude.has(id));
   /** Entities a person would recognise: not hidden, not diagnostic or config. */
@@ -87,13 +89,14 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
   // Appliances, each found by the entities its integration creates.
   const coffee=ids.filter(id=>id.startsWith('switch.')&&platform(id)==='lamarzocco'&&visible(id)).sort((a,b)=>a.length-b.length)[0]||ids.find(id=>id.startsWith('switch.')&&/lmlm|coffee_machine|linea|micra/.test(id));
   if(coffee){out.coffee={entity:coffee};place('coffee',coffee);}
-  const tesla=find('sensor','_battery_range',['tesla_fleet','teslemetry','tessie','tesla_custom']);
+  const carMatches=(id:string)=>!car||reg[id]?.device_id===car.device;
+  const tesla=find('sensor','_battery_range',['tesla_fleet','teslemetry','tessie','tesla_custom'],carMatches);
   if(tesla){const d=device(tesla);out.tesla={prefix:prefixOf(tesla,'sensor','_battery_range')!,name:d?.name_by_user||d?.name||d?.model||undefined};place('tesla',tesla);}
   else{
     // Stellantis names entities in the user's language, so they are matched by translation_key, one car (device) at a time.
     const byKey=new Map<string,string>(Object.entries(STELLANTIS).map(([key,[domain,tk]])=>[`${domain}:${tk}`,key]));
     const cars=new Map<string,Partial<Record<CarKey,string>>>();
-    for(const id of ids){const r=reg[id];if(r?.platform!=='stellantis_vehicles'||!r.translation_key)continue;const key=byKey.get(`${id.split('.')[0]}:${r.translation_key}`);if(!key)continue;const car=r.device_id||'';if(!cars.has(car))cars.set(car,{});cars.get(car)![key as CarKey]??=id;}
+    for(const id of ids){const r=reg[id];if(!carMatches(id)||r?.platform!=='stellantis_vehicles'||!r.translation_key)continue;const key=byKey.get(`${id.split('.')[0]}:${r.translation_key}`);if(!key)continue;const car=r.device_id||'';if(!cars.has(car))cars.set(car,{});cars.get(car)![key as CarKey]??=id;}
     const [deviceId,entities]=[...cars].find(([,e])=>e.level||e.range)||[];
     if(entities){const d=deviceId?devices[deviceId]:undefined;out.tesla={make:'stellantis',entities,name:d?.name_by_user||d?.name||d?.model||undefined};place('tesla',entities.level||entities.range);}
   }

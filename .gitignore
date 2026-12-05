@@ -3,3 +3,5 @@ dist/
 photos/
 .DS_Store
 *.local
+
+artifacts/

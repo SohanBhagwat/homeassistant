@@ -15,7 +15,7 @@ import glass from './glass.css' with {type:'text'};
 import {Lighting} from './light';
 import {FlatwhiteWeatherCard} from './weather';
 import {photo as photoUrl,bindPhoto,setPhotoBase} from './photos';
-import {discover,loadEnergy} from './discover';
+import {discover,loadEnergy,type CarSelection} from './discover';
 import {FlatwhiteEnergyCard,type EnergyConfig} from './energy';import {ScrollGuard} from './scroll-guard';
 /** Photo file and fallback icon for a speaker: homepod-mini.webp, sonos-one.webp, tv.webp, else speaker.webp. */
 function speakerKind(m:{entity:string;name:string}){const k=(m.entity+' '+m.name).toLowerCase();return k.includes('homepod')?{file:'homepod-mini.webp',glyph:'mdi:speaker'}:k.includes('sonos')?{file:'sonos-one.webp',glyph:'mdi:speaker'}:/(^|[^a-z])tv([^a-z]|$)/.test(k)?{file:'tv.webp',glyph:'mdi:television'}:{file:'speaker.webp',glyph:'mdi:speaker'};}
@@ -26,14 +26,14 @@ const BACKDROPS:[string,string][]=[['stone','Stone'],['coffee','Coffee'],['sky',
 /** Four-colour sky for the hour: night, dawn, day, dusk. */
 function skyFor(hour:number){if(hour>=21||hour<5)return ['#0c1030','#3a2a7a','#14407a','#5a2a6e','#07091c'];if(hour<8)return ['#ffb49a','#c8a6ff','#8fc6ff','#ffd8a8','#e9b8c8'];if(hour<17)return ['#5fb0ff','#a6ecff','#b7a0ff','#ffd2e2','#8fbff5'];return ['#6a45ff','#d04fd8','#ff7d98','#2f6df2','#7b4fe0'];}
 interface Light {entity:string;name:string;room:string;icon?:string;door?:string;}
-interface HomeConfig {type?:string;discover?:boolean;exclude?:string[];placement?:Partial<Record<'tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy'|'camera',string|'none'>>;camera?:CameraConfig;customise?:CustomiseConfig;energy?:EnergyConfig;printer?:{prefix:string;name?:string};network?:NetworkConfig;name?:string;photos?:string;daily?:string;tv_screen?:{left:number;top:number;width:number;height:number};weather?:string;coffee?:CoffeeConfig;rooms?:Room[];lights?:Light[];/** `room`: on the overview, the Lights card gets a heading (and an all on / off button) per room. */lights_grouping?:'room';media?:{entity:string;name:string;room:string}[];tesla?:TeslaConfig;tv?:string;vacuum?:string;dishwasher?:string;dishwasher_progress?:string;car_battery?:string;car_charging?:string;}
+interface HomeConfig {car?:CarSelection;type?:string;discover?:boolean;exclude?:string[];placement?:Partial<Record<'tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy'|'camera',string|'none'>>;camera?:CameraConfig;customise?:CustomiseConfig;energy?:EnergyConfig;printer?:{prefix:string;name?:string};network?:NetworkConfig;name?:string;photos?:string;daily?:string;tv_screen?:{left:number;top:number;width:number;height:number};weather?:string;coffee?:CoffeeConfig;rooms?:Room[];lights?:Light[];/** `room`: on the overview, the Lights card gets a heading (and an all on / off button) per room. */lights_grouping?:'room';media?:{entity:string;name:string;room:string}[];tesla?:TeslaConfig;tv?:string;vacuum?:string;dishwasher?:string;dishwasher_progress?:string;car_battery?:string;car_charging?:string;}
 interface LightTile {element:HTMLElement;config:Light;state:HTMLElement;toggle:HTMLButtonElement;range?:HTMLInputElement;level?:HTMLElement;door?:HTMLElement;}
 /** Home Assistant's card editor and edit-mode wrappers: a card inside one is a preview, not the dashboard. */
 const EDITOR_HOSTS=new Set(['hui-card-preview','hui-dialog-edit-card','hui-card-element-editor','hui-card-options','hui-card-edit-mode']);
 export class FlatwhiteHomeCard extends HTMLElement {
   private root=this.attachShadow({mode:'open'});/** Puts the page back if it jumps right after a tap and a card change while nobody is touching it (seen on iOS). */private scrollGuard=new ScrollGuard(()=>!!this.root.querySelector('.dragging'));private config:HomeConfig={};private userConfig:HomeConfig={};private data?:Hass;private room='home';private allRooms:Room[]=[];private areaRooms:Room[]=[];private prefs=loadPrefs('flatwhite-home');private nodes:Record<string,HTMLElement>={};private lightTiles:LightTile[]=[];private groupToggles:{id:string;toggle:HTMLButtonElement}[]=[];private navs:{button:HTMLButtonElement;id:string;count:HTMLElement}[]=[];private coffee?:FlatwhiteCoffeeCard;private tesla?:FlatwhiteTeslaCard;private vacuumCard?:FlatwhiteVacuumCard;private printerCard?:FlatwhitePrinterCard;private networkCard?:FlatwhiteNetworkCard;private energyCard?:FlatwhiteEnergyCard;private cameraCard?:FlatwhiteCameraCard;private tvCard?:FlatwhiteTvCard;private dishCard?:FlatwhiteDishwasherCard;private selectedMedia='';private mediaSelect?:HTMLSelectElement;private pending=new Set<string>();private mediaNodes:Record<string,HTMLElement>={};private glanceNodes:{id:string;state:HTMLElement;detail:HTMLElement;kind:string}[]=[];private swatches:{id:string;button:HTMLButtonElement}[]=[];private lighting?:Lighting;private weatherCard?:FlatwhiteWeatherCard;private roomRows:{id:string;row:HTMLElement;detail:HTMLElement;count:HTMLElement;toggle:HTMLButtonElement}[]=[];private speakerButtons:{entity:string;button:HTMLButtonElement}[]=[];private actSig='';private armedAll=0;private shownRoom='';private pillFrom?:{left:number;width:number};private litBefore=new Map<string,boolean>();private clock?:ReturnType<typeof setInterval>;private revision='';private session?:CustomiseSession;/** Whether this card has looked for a session left open before Home Assistant rebuilt it. */private restoreChecked=false;private inPreview=false;private inEditMode=false;/** Placement found by discovery (rooms that exist only), before the YAML's `placement:`. */private foundPlacement:HomeConfig['placement']={};
   static getStubConfig(){return {};}
-  setConfig(config:HomeConfig){setPhotoBase(config.photos);this.userConfig={...config};this.config=this.resolve(this.live());this.selectedMedia=this.config.media?.[0]?.entity||'';this.revision='';this.build();this.update();}
+  setConfig(config:HomeConfig){if(config.car&&(typeof config.car.device!=='string'||!config.car.device.trim()))throw new Error('car.device must be a Home Assistant device ID');setPhotoBase(config.photos);this.userConfig={...config};this.config=this.resolve(this.live());this.selectedMedia=this.config.media?.[0]?.entity||'';this.revision='';this.build();this.update();}
   /** Home Assistant sets these on cards in the card editor's preview and while the dashboard is being edited: no Customise there. */
   set preview(value:boolean){if(this.inPreview===!!value)return;this.inPreview=!!value;this.build();this.update()}
   get preview(){return this.inPreview}
@@ -58,7 +58,19 @@ export class FlatwhiteHomeCard extends HTMLElement {
   private leave(){this.session=undefined;clearStoredEdits(sessionStore(),editsKey(location.pathname));this.rerender();this.root.querySelector<HTMLElement>('.customise-button')?.focus();}
   /** Re-resolves and rebuilds the page, for entering, leaving and every change while customising. */
   private rerender(){this.config=this.resolve(this.live());this.revision='';this.build();this.update();}
-  private merge(user:HomeConfig=this.userConfig):HomeConfig{this.foundPlacement={};if(user.discover===false||!this.data)return {...user};const found=discover(this.data,user.exclude);const merged:HomeConfig={...user};for(const [k,v] of Object.entries(found))if(v!==undefined&&(merged as any)[k]===undefined)(merged as any)[k]=v;if(found.placement){const ids=new Set((merged.rooms||[]).map(r=>r.id));this.foundPlacement=Object.fromEntries(Object.entries(found.placement).filter(([,room])=>ids.has(room as string)));merged.placement={...this.foundPlacement,...user.placement};}return merged;}
+  private merge(user:HomeConfig=this.userConfig):HomeConfig{
+    this.foundPlacement={};
+    if(!this.data||(user.discover===false&&!user.car))return {...user};
+    const discovered=discover(this.data,user.exclude,user.car);
+    // An explicit car still needs its device's entities when general discovery is off.
+    const found=user.discover===false?{tesla:discovered.tesla}:discovered;
+    const merged:HomeConfig={...user};
+    // Never leave an old prefix or battery glance pointing at a different car.
+    if(user.car){merged.tesla=found.tesla;merged.car_battery=undefined;merged.car_charging=undefined;}
+    for(const [k,v] of Object.entries(found))if(v!==undefined&&(merged as any)[k]===undefined)(merged as any)[k]=v;
+    if(found.placement){const ids=new Set((merged.rooms||[]).map(r=>r.id));this.foundPlacement=Object.fromEntries(Object.entries(found.placement).filter(([,room])=>ids.has(room as string)));merged.placement={...this.foundPlacement,...user.placement};}
+    return merged;
+  }
   connectedCallback(){this.scrollGuard.start();if(!this.session&&this.data){this.restoreSession();if(this.session)this.config=this.resolve(this.live())}this.build();this.update();if(!this.clock)this.clock=setInterval(()=>{this.update();this.lighting?.rest();},15000);}
   disconnectedCallback(){this.scrollGuard.stop();if(this.clock)clearInterval(this.clock);this.clock=undefined;this.lighting?.destroy();this.lighting=undefined;}
   getCardSize(){return 16;}getGridOptions(){return {columns:36,rows:14};}
