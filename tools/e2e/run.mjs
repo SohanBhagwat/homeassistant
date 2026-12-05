@@ -30,6 +30,15 @@ async function clear(page) { await page.evaluate(() => harness.clearCalls()); }
 async function configure(page, config) { await page.evaluate(config => harness.configure(config), config); }
 async function screenshot(locator, name) { await locator.screenshot({ path: `${output}/${name}.png`, animations: 'disabled' }); }
 
+// Use real wheel input when revealing a card. Programmatic jumps shortly after a
+// service update can correctly trigger Flatwhite's protection against phantom scrolls.
+async function reveal(page, locator) {
+  const delta = await locator.evaluate(e => { const r = e.getBoundingClientRect(); return r.top - Math.max(0, (innerHeight - r.height) / 2); });
+  await page.mouse.move(5, 5);
+  await page.mouse.wheel(0, delta);
+  await poll(() => locator.evaluate(e => { const r = e.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), Boolean, 'Card scrolls into viewport');
+}
+
 async function functional(name, options) {
   const context = await browser.newContext({ ...options, timezoneId: 'Europe/Dublin', locale: 'en-IE' });
   const page = await context.newPage();
@@ -94,7 +103,7 @@ async function functional(name, options) {
   const roomIds = (await callLog(page)).flatMap(c => [c.data.entity_id].flat());
   assert(roomIds.length > 0 && roomIds.every(id => ['light.lamp_2', 'light.lamp_5'].includes(id)));
 
-  await camera.scrollIntoViewIfNeeded();
+  await reveal(page, camera);
   await camera.locator('.snapshot').waitFor({ state: 'visible' });
   await poll(() => camera.locator('.snapshot').evaluate(img => img.complete && img.naturalWidth > 0), Boolean, 'Camera placeholder loads');
   await screenshot(camera, `${name}-camera`);
@@ -124,7 +133,8 @@ async function functional(name, options) {
   await text(camera.locator('.status'), 'Offline');
   assert.equal(await camera.locator('.privacy').isDisabled(), true);
   await page.evaluate(() => harness.patch('camera.garden_hd_stream', 'idle'));
-  await page.evaluate(() => scrollTo(0, 0));
+  await page.mouse.move(5, 5);
+  await page.mouse.wheel(0, -100000);
   await poll(() => camera.evaluate(e => e.getBoundingClientRect().top >= innerHeight), Boolean, 'Camera is below viewport');
   await count(camera.locator('.snapshot'), 0);
   const overflow = await page.evaluate(() => ({ viewport: innerWidth, width: document.documentElement.scrollWidth }));
@@ -140,7 +150,7 @@ async function privacyOnLoad() {
   const page = await context.newPage();
   await page.goto(`${server.url}/?extra=1&privacy=1&device=car2${bundleQuery}`);
   const camera = page.locator('flatwhite-camera-card');
-  await camera.scrollIntoViewIfNeeded();
+  await reveal(page, camera);
   await text(camera.locator('.status'), 'Privacy mode on');
   assert.equal(await camera.locator('.snapshot').count(), 0);
   assert.equal(await camera.locator('.move-left').isDisabled(), true);
