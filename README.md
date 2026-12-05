@@ -299,7 +299,7 @@ energy:
 
 You can omit `statistic` here: discovery fills it and all source statistics from Energy settings. Existing explicit meter and tariff-band configuration still works. A configured grid-import statistic is required. With `discover: false`, specify the meter's `statistic` explicitly; optional live sensors still work, while automatic source totals require discovery.
 
-Missing live readings show **Unavailable**. A home-power estimate appears only when all configured source powers are available (or a home-power sensor is configured in Energy settings). For several batteries, use `battery_level` to select a meaningful combined SOC sensor; an unweighted average is not shown.
+Missing live readings show **Unavailable**. Home power uses an available home-power sensor from Energy settings, or estimates the balance when grid, solar and battery powers are available. Battery SOC can still be displayed when battery power is unavailable. For several batteries, use `battery_level` to select a meaningful combined SOC sensor; an unweighted average is not shown. Reload the page after changing Energy settings.
 
 History follows the grid meter’s latest reported day, so delayed meters remain supported. Home consumption and estimated self-sufficiency are shown only when the configured sources have matching hourly readings. Individual source totals can still be displayed while waiting for matching readings. Self-sufficiency estimates independence from direct grid import during the selected period, not the renewable origin of energy stored in a battery. Flow motion pauses offscreen and respects reduced-motion settings.
 
