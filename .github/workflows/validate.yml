@@ -19,6 +19,23 @@ jobs:
       - run: bun run check
       - run: bun run test
       - run: bun run build
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bun run test:e2e --functional-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-test-results
+          path: artifacts/e2e/
+          retention-days: 7
   hacs:
     runs-on: ubuntu-latest
     steps:

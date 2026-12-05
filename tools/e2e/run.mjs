@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile, readFile, readdir, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { chromium, devices } from 'playwright';
+import { serve } from './server.mjs';
+
+const output = resolve(process.env.E2E_OUTPUT || 'artifacts/e2e');
+await mkdir(output, { recursive: true });
+for (const name of await readdir(output)) if (/^failure-\d+-\d+\.png$/.test(name)) await unlink(resolve(output, name));
+const bundle = process.env.E2E_BUNDLE || '/dist/flatwhite-home.js';
+const bundleQuery = `&bundle=${encodeURIComponent(bundle)}`;
+const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const bundleSha256 = createHash('sha256').update(await readFile(resolve('.' + bundle))).digest('hex');
+const browser = await chromium.launch({ headless: true });
+const server = await serve();
+const report = { commit, bundle, bundleSha256, created: new Date().toISOString(), browser: browser.version(), scenarios: [], performance: [], limitations: ['Fake Home Assistant; service calls are recorded and state acknowledgements are simulated.', 'ha-card and ha-icon are stubs; camera uses placeholder snapshots, not the real ha-camera-stream.', 'Pixel 7 is Chromium emulation, not physical Android or iOS. Performance numbers are local observations, not device benchmarks.'] };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function poll(read, predicate, message) {
+  const end = Date.now() + 5000;
+  let value;
+  do { value = await read(); if (predicate(value)) return value; await sleep(40); } while (Date.now() < end);
+  assert.fail(`${message}: ${JSON.stringify(value)}`);
+}
+const text = (locator, value) => poll(() => locator.textContent(), s => s?.includes(value), `Expected text ${value}`);
+const count = (locator, n) => poll(() => locator.count(), value => value === n, `Expected ${n} elements`);
+async function callLog(page) { return page.evaluate(() => harness.calls); }
+async function clear(page) { await page.evaluate(() => harness.clearCalls()); }
+async function configure(page, config) { await page.evaluate(config => harness.configure(config), config); }
+async function screenshot(locator, name) { await locator.screenshot({ path: `${output}/${name}.png`, animations: 'disabled' }); }
+
+async function functional(name, options) {
+  const context = await browser.newContext({ ...options, timezoneId: 'Europe/Dublin', locale: 'en-IE' });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(`${server.url}/?extra=1&device=car2&churn=20${bundleQuery}`);
+  await page.waitForFunction(() => window.harness?.ready);
+  const home = page.locator('flatwhite-home-card');
+  const car = home.locator('flatwhite-tesla-card');
+  const camera = home.locator('flatwhite-camera-card');
+  await text(car.locator('h2'), 'Family car');
+  await text(car.locator('.level'), '72');
+  assert.equal(await car.locator('.car img').getAttribute('data-photo'), '/local/stellantis_vehicles/vr4.png');
+  await screenshot(car, `${name}-car`);
+  await screenshot(home.locator('.lights-section'), `${name}-lights`);
+  const headings = await home.locator('.light-group h3').allTextContents();
+  assert.deepEqual(headings, ['Living room', 'Kitchen', 'Garage']);
+  assert.equal(await home.locator('.light-tile').count(), 8);
+  assert.equal(await home.locator('[data-entity="light.garden_floodlight_timed"]').count(), 0);
+  assert.equal(await home.locator('.speaker[data-entity="media_player.garden_speaker"]').count(), 0);
+
+  // Real browser clicks traverse both shadow roots; the service recorder is our HA boundary.
+  const actions = car.locator('.action');
+  await actions.nth(1).click();
+  await text(actions.nth(1), 'Sending');
+  await text(actions.nth(1), 'Climate on');
+  assert.deepEqual(await callLog(page), [{ domain: 'button', service: 'press', data: { entity_id: 'button.vr4_klima_start' } }]);
+  await clear(page);
+  await actions.nth(0).click();
+  await text(actions.nth(0), 'Confirm');
+  assert.equal(await actions.nth(0).getAttribute('aria-label'), 'Tap again to unlock');
+  assert.deepEqual(await callLog(page), []);
+  await actions.nth(0).click();
+  await text(actions.nth(0), 'Unlocked');
+  await actions.nth(2).click();
+  await text(actions.nth(2), 'Charging');
+  await actions.nth(3).click();
+  await poll(() => page.evaluate(() => harness.states['binary_sensor.vr4_ladelimit'].state), s => s === 'off', 'Charge limit acknowledgement');
+  assert.deepEqual((await callLog(page)).map(c => c.data.entity_id), ['button.vr4_entriegeln', 'button.vr4_laden_start', 'button.vr4_limit_aus']);
+  await text(home.locator('.activity[data-key="tesla"]'), 'Family car');
+
+  // The chosen car follows room placement, configuration changes and discovery-off mode.
+  await home.locator('.nav-item').filter({ hasText: 'Garage' }).click();
+  await count(car, 0);
+  await home.locator('.nav-item').filter({ hasText: 'Kitchen' }).click();
+  await text(car.locator('h2'), 'Family car');
+  await home.locator('.nav-item').filter({ hasText: 'Overview' }).click();
+  await configure(page, { lights_grouping: 'room', car: { device: 'car1' } });
+  await text(car.locator('h2'), 'e-208');
+  await text(car.locator('.level'), '15');
+  await configure(page, { car: { device: 'missing' }, tesla: { prefix: 'other' }, car_battery: 'sensor.vr3_batterie' });
+  await count(car, 0);
+  await configure(page, { discover: false, car: { device: 'car2' } });
+  await text(car.locator('h2'), 'Family car');
+  await configure(page, { lights_grouping: 'room', car: { device: 'car2' }, customise: { rooms: { hidden: ['garage'] } } });
+  assert.deepEqual(await home.locator('.light-group h3').allTextContents(), ['Living room', 'Kitchen', 'Garage']);
+  assert.equal(await home.locator('.nav-item').filter({ hasText: 'Garage' }).count(), 0);
+  await clear(page);
+  await home.locator('.light-group').filter({ has: page.locator('h3', { hasText: 'Garage' }) }).locator('.room-toggle').click();
+  await poll(() => callLog(page), c => c.length > 0, 'Room service call');
+  const roomIds = (await callLog(page)).flatMap(c => [c.data.entity_id].flat());
+  assert(roomIds.length > 0 && roomIds.every(id => ['light.lamp_2', 'light.lamp_5'].includes(id)));
+
+  await camera.scrollIntoViewIfNeeded();
+  await camera.locator('.snapshot').waitFor({ state: 'visible' });
+  await poll(() => camera.locator('.snapshot').evaluate(img => img.complete && img.naturalWidth > 0), Boolean, 'Camera placeholder loads');
+  await screenshot(camera, `${name}-camera`);
+  await clear(page);
+  await camera.getByRole('button', { name: 'Pan left', exact: true }).click();
+  await camera.locator('select').selectOption('Shed');
+  assert.deepEqual((await callLog(page)).map(c => c.data), [{ entity_id: 'button.garden_move_left' }, { entity_id: 'select.garden_move_to_preset', option: 'Shed' }]);
+  await camera.getByRole('radio', { name: 'Off', exact: true }).click();
+  await poll(() => page.evaluate(() => harness.states['select.garden_motion_detection'].state), s => s === 'off', 'Detection turns off');
+  await camera.getByRole('radio', { name: 'Both', exact: true }).click();
+  await poll(() => page.evaluate(() => ['person', 'pet', 'motion'].map(k => harness.states[`select.garden_${k}_detection`].state)), s => JSON.stringify(s) === JSON.stringify(['high', 'low', 'normal']), 'Sensitivities restored');
+  await camera.locator('.privacy').click();
+  await text(camera.locator('.status'), 'Privacy mode on');
+  await count(camera.locator('.snapshot'), 0);
+  assert.equal(await camera.locator('.move-left').isDisabled(), true);
+  await screenshot(camera, `${name}-privacy`);
+  await camera.locator('.privacy').click();
+  await camera.locator('.snapshot').waitFor({ state: 'visible' });
+  await page.evaluate(() => harness.rejectNext());
+  await camera.locator('.move-left').click();
+  await text(camera.locator('.error'), 'Simulated service failure');
+  await camera.locator('.move-left').click();
+  await camera.locator('.error').waitFor({ state: 'hidden' });
+  await page.evaluate(() => harness.patch('binary_sensor.garden_person_detection', 'on'));
+  await text(camera.locator('.status'), 'Person detected');
+  await page.evaluate(() => harness.patch('camera.garden_hd_stream', 'unavailable'));
+  await text(camera.locator('.status'), 'Offline');
+  assert.equal(await camera.locator('.privacy').isDisabled(), true);
+  await page.evaluate(() => harness.patch('camera.garden_hd_stream', 'idle'));
+  await page.evaluate(() => scrollTo(0, 0));
+  await poll(() => camera.evaluate(e => e.getBoundingClientRect().top >= innerHeight), Boolean, 'Camera is below viewport');
+  await count(camera.locator('.snapshot'), 0);
+  const overflow = await page.evaluate(() => ({ viewport: innerWidth, width: document.documentElement.scrollWidth }));
+  assert(overflow.width <= overflow.viewport + 1, `Horizontal overflow: ${JSON.stringify(overflow)}`);
+  await page.screenshot({ path: `${output}/${name}-overview.png`, fullPage: true, animations: 'disabled' });
+  assert.deepEqual(errors, [], 'Browser errors');
+  report.scenarios.push({ name, result: 'passed', checks: ['selected-car rendering/photo/services', 'delayed command acknowledgement', 'unlock confirmation', 'charge/limit actions', 'room placement', 'selection changes/missing device/discovery disabled', 'hidden-room light grouping/service isolation', 'camera snapshot/visibility/privacy/offline', 'pan/tilt/presets', 'detection sensitivity restoration', 'service error recovery', 'activity updates', 'no horizontal overflow', 'no browser errors'] });
+  await context.close();
+}
+
+async function privacyOnLoad() {
+  const context = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await context.newPage();
+  await page.goto(`${server.url}/?extra=1&privacy=1&device=car2${bundleQuery}`);
+  const camera = page.locator('flatwhite-camera-card');
+  await camera.scrollIntoViewIfNeeded();
+  await text(camera.locator('.status'), 'Privacy mode on');
+  assert.equal(await camera.locator('.snapshot').count(), 0);
+  assert.equal(await camera.locator('.move-left').isDisabled(), true);
+  report.scenarios.push({ name: 'privacy-on-load', result: 'passed' });
+  await context.close();
+}
+
+async function performance(churn, nolens) {
+  const context = await browser.newContext({ ...devices['Pixel 7'], timezoneId: 'Europe/Dublin' });
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await cdp.send('Performance.enable');
+  await page.goto(`${server.url}/?extra=1&device=car2&carOrder=selected-first&churn=${churn}${nolens ? '&nolens' : ''}${bundleQuery}`);
+  await page.waitForFunction(() => window.harness?.ready);
+  await page.waitForTimeout(500);
+  const lensCount = await page.locator('.lensed').count();
+  assert(nolens ? lensCount === 0 : lensCount > 0, `Refraction variant mismatch: ${lensCount}`);
+  const label = `pixel7-cpu4-churn${churn}-${nolens ? 'nolens' : 'lens'}`;
+  await browser.startTracing(page, { path: `${output}/${label}.trace.json`, categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking', 'blink', 'cc', 'toplevel'] });
+  await page.evaluate(() => { scrollTo(0, 0); harness.resetFrames(); });
+  const before = await cdp.send('Performance.getMetrics');
+  const begin = Date.now();
+  const scrolls = [];
+  for (const distance of [-500, -500, -500, -500]) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 5, y: 500 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 480 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 5, y: 450 }] });
+    // Chromium 159 on macOS suppresses wheel input while a native touch is active.
+    // End the moved touch before sending the wheel, then verify actual scroll travel.
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 5, y: 500, deltaX: 0, deltaY: -distance });
+    await page.waitForTimeout(500);
+    scrolls.push(await page.evaluate(() => scrollY));
+  }
+  const elapsed = (Date.now() - begin) / 1000;
+  const after = await cdp.send('Performance.getMetrics');
+  const frames = await page.evaluate(() => harness.frames());
+  await browser.stopTracing();
+  assert(Math.max(...scrolls) - Math.min(...scrolls) > 200, `Scroll gesture did not move page: ${scrolls}`);
+  const intervals = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+  const quantile = p => intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * p))];
+  const metric = (result, name) => result.metrics.find(m => m.name === name)?.value || 0;
+  const delta = name => +(1000 * (metric(after, name) - metric(before, name))).toFixed(2);
+  const trace = JSON.parse(await readFile(`${output}/${label}.trace.json`, 'utf8')).traceEvents;
+  const durations = {};
+  for (const event of trace) if (['Paint', 'RasterTask', 'UpdateLayoutTree'].includes(event.name) && event.dur) durations[event.name] = (durations[event.name] || 0) + event.dur / 1000;
+  const styleReasons = {};
+  for (const event of trace) if (/Style.*Invalidation|ScheduleStyleRecalculation/.test(event.name)) { const data = event.args?.data || {}; const reason = data.reason || event.name; styleReasons[reason] = (styleReasons[reason] || 0) + 1; }
+  report.performance.push({ label, elapsedSeconds: +elapsed.toFixed(2), fps: +((frames.length - 1) / ((frames.at(-1) - frames[0]) / 1000)).toFixed(1), frameP50Ms: +quantile(.5).toFixed(2), frameP95Ms: +quantile(.95).toFixed(2), mainThreadMs: delta('TaskDuration'), scriptMs: delta('ScriptDuration'), styleMs: delta('RecalcStyleDuration'), layoutMs: delta('LayoutDuration'), lensCount, scrollPositions: scrolls, traceDurationsMs: Object.fromEntries(Object.entries(durations).map(([k, v]) => [k, +v.toFixed(2)])), styleInvalidationReasons: styleReasons });
+  await context.close();
+}
+
+try {
+  if (!process.argv.includes('--perf-only')) {
+    await functional('desktop', { viewport: { width: 1280, height: 900 } });
+    await functional('pixel7', devices['Pixel 7']);
+    await privacyOnLoad();
+  }
+  if (!process.argv.includes('--functional-only')) for (const churn of [0, 20]) for (const nolens of [false, true]) await performance(churn, nolens);
+  report.result = 'passed';
+} catch (error) {
+  report.result = 'failed'; report.error = error.stack;
+  for (const [i, context] of browser.contexts().entries()) for (const [j, page] of context.pages().entries()) {
+    await page.screenshot({ path: `${output}/failure-${i}-${j}.png`, fullPage: true }).catch(() => {});
+  }
+  process.exitCode = 1;
+} finally {
+  await writeFile(`${output}/report.json`, JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2));
+  await browser.close(); await server.close();
+}
