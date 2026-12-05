@@ -261,23 +261,6 @@ tv_screen: { left: 0.8, top: 1.7, width: 98.3, height: 90.2 }   # % of tv.webp
 photos: /local/flatwhite-home/photos
 ```
 
-## Development
-
-```bash
-bun install
-bun run check   # type-check
-bun run build   # dist/flatwhite-home.js
-```
-
-Everything is plain web components with shadow DOM. There's no framework, and the only runtime dependency is Home Assistant itself. The shared glass material lives in `src/glass.css`, and the moving light in `src/light.ts`.
-
-## Support
-
-Flatwhite is free and made in my spare time. If it made your home a little nicer, you can [buy me a flat white](https://buymeacoffee.com/flatwhiteflow). Bug reports and ideas are just as welcome in [Issues](../../issues).
-
-## License
-
-MIT. Product names and trademarks belong to their owners. This project isn't affiliated with Apple, La Marzocco, Tesla, Dreame/Mova, Bosch, LG, Sonos or Home Assistant.
 
 ### Choosing a car
 
@@ -296,3 +279,21 @@ In Home Assistant, open **Settings → Devices & services → Devices**, open th
 This works with Stellantis Vehicles and the supported Tesla integrations. The currently selected car supplies the readings, picture, controls and “Happening now” capsule. The initial car determines the card’s discovered room placement; switching cars keeps the card in that room. `exclude` still applies. If the device is missing or has no supported battery/range entity, the car card is omitted rather than choosing a different car. An explicit `car.device` takes priority over `tesla` and the older `car_battery` / `car_charging` options, and works even with `discover: false`.
 
 Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car. If an integration uses a VIN as the default device name, the model is shown instead; a name you set in Home Assistant is always respected.
+
+## Development
+
+```bash
+bun install
+bun run check   # type-check
+bun run build   # dist/flatwhite-home.js
+```
+
+Everything is plain web components with shadow DOM. There's no framework, and the only runtime dependency is Home Assistant itself. The shared glass material lives in `src/glass.css`, and the moving light in `src/light.ts`.
+
+## Support
+
+Flatwhite is free and made in my spare time. If it made your home a little nicer, you can [buy me a flat white](https://buymeacoffee.com/flatwhiteflow). Bug reports and ideas are just as welcome in [Issues](../../issues).
+
+## License
+
+MIT. Product names and trademarks belong to their owners. This project isn't affiliated with Apple, La Marzocco, Tesla, Dreame/Mova, Bosch, LG, Sonos or Home Assistant.
