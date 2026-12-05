@@ -281,7 +281,9 @@ MIT. Product names and trademarks belong to their owners. This project isn't aff
 
 ### Choosing a car
 
-If your account has several cars, select the one this dashboard should show:
+When discovery finds several cars, the Car card shows a tab for each. Tap a car name or swipe horizontally across the photo or stats to switch. Each car keeps its own readings, picture, controls and pending commands. Keyboard users can move between tabs with the arrow keys, Home and End. Swiping across action buttons does not switch cars.
+
+To choose which car appears first:
 
 ```yaml
 type: custom:flatwhite-home-card
@@ -291,6 +293,6 @@ car:
 
 In Home Assistant, open **Settings → Devices & services → Devices**, open the car, and copy the device ID from the end of its URL (`/config/devices/device/<device_id>`). Use the Home Assistant device ID, not the VIN, entity ID or device name.
 
-This works with Stellantis Vehicles and the supported Tesla integrations. Only that device supplies the car's readings, picture and controls, including “Happening now” and its room placement. `exclude` still applies. If the device is missing or has no supported battery/range entity, the car card is omitted rather than choosing a different car. An explicit `car.device` takes priority over `tesla` and the older `car_battery` / `car_charging` options, and works even with `discover: false`.
+This works with Stellantis Vehicles and the supported Tesla integrations. The currently selected car supplies the readings, picture, controls and “Happening now” capsule. The initial car determines the card’s discovered room placement; switching cars keeps the card in that room. `exclude` still applies. If the device is missing or has no supported battery/range entity, the car card is omitted rather than choosing a different car. An explicit `car.device` takes priority over `tesla` and the older `car_battery` / `car_charging` options, and works even with `discover: false`.
 
-Leave out `car` to keep automatic selection or your existing `tesla: { prefix: … }` configuration. Each dashboard can select a different car.
+Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car.

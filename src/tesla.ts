@@ -20,6 +20,9 @@ export type CarKey =
 export type CarMake = 'tesla' | 'stellantis';
 
 export interface TeslaConfig {
+  /** Home Assistant device identity and other discovered household cars. */
+  device?: string;
+  vehicles?: TeslaConfig[];
   type?: string;
   /** Tesla device prefix, e.g. "my_model_3". */
   prefix?: string;
@@ -114,6 +117,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   setConfig(config: TeslaConfig) {
     if (!hasCar(config)) throw new Error('Set the Tesla entity prefix, e.g. my_model_3 (or the car\'s entities).');
     this.config = { ...config };
+    const fleet = !!config.vehicles?.length && config.vehicles.length > 1;
+    if (!fleet && this.fleet) { this.root.replaceChildren();this.fleet=undefined;this.vehicleCards.clear();this.vehicleTabs.clear();this.nodes={};this.actionButtons={}; }
     this.build();
     this.update();
   }
@@ -127,6 +132,56 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const id = Object.keys(hass.states).find((e) => e.startsWith('sensor.') && e.endsWith('_battery_range')) || 'sensor.tesla_battery_range';
     return { prefix: id.slice('sensor.'.length, -'_battery_range'.length), name: 'Model 3' };
   }
+
+  private vehicleCards = new Map<string, FlatwhiteTeslaCard>();
+  private vehicleTabs = new Map<string, HTMLButtonElement>();
+  private selectedVehicle = '';
+  private fleet?: HTMLElement;
+  private requestedVehicle = '';
+  private vehicleSequence = 0;
+  get activeConfig(): TeslaConfig { return this.vehicleCards.get(this.selectedVehicle)?.activeConfig || this.config; }
+  private vehicleKey(config: TeslaConfig) { return config.device || config.prefix || config.entities?.level || config.entities?.range || ''; }
+  private buildVehicles() {
+    const options = this.config.vehicles!.filter(v => hasCar(v));
+    const requested = this.vehicleKey(this.config);
+    if (!this.fleet) {
+      this.root.replaceChildren(); this.nodes = {}; this.actionButtons = {};
+      const style = el('style'); style.textContent = css;
+      this.fleet = el('div', 'fleet');
+      const tabs = el('div', 'car-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Cars');
+      const panels = el('div', 'car-panels'); this.fleet.append(tabs, panels); this.root.append(style, this.fleet);
+      let start: { x:number; y:number } | undefined;
+      // Swipe only the photo/stats area; never turn a control gesture into a car change.
+      this.fleet.addEventListener('touchstart', e => {
+        start = undefined;
+        if(e.touches.length!==1||e.composedPath().some(n=>n instanceof HTMLElement&&n.matches('button,input,select,a')))return;
+        start={x:e.touches[0].clientX,y:e.touches[0].clientY};
+      }, {passive:true});
+      this.fleet.addEventListener('touchmove', e=>{if(e.touches.length!==1)start=undefined}, {passive:true});
+      this.fleet.addEventListener('touchcancel', ()=>{start=undefined}, {passive:true});
+      this.fleet.addEventListener('touchend', e=>{
+        const before=start;start=undefined;if(!before||e.touches.length||!e.changedTouches.length)return;
+        const dx=e.changedTouches[0].clientX-before.x,dy=e.changedTouches[0].clientY-before.y;
+        if(Math.abs(dx)>=60&&Math.abs(dx)>Math.abs(dy)*1.5)this.stepVehicle(dx<0?1:-1);
+      }, {passive:true});
+    }
+    const tabs=this.fleet.querySelector('.car-tabs')!,panels=this.fleet.querySelector('.car-panels')!;
+    const keys=new Set(options.map(v=>this.vehicleKey(v)));
+    for(const [key,child] of this.vehicleCards)if(!keys.has(key)){child.remove();this.vehicleCards.delete(key);this.vehicleTabs.get(key)?.remove();this.vehicleTabs.delete(key);}
+    options.forEach((v,i)=>{
+      const key=this.vehicleKey(v);let child=this.vehicleCards.get(key),tab=this.vehicleTabs.get(key);
+      if(!child){child=new FlatwhiteTeslaCard();child.setAttribute('role','tabpanel');child.style.setProperty('--car-selector-space','56px');child.id=`car-panel-${this.vehicleSequence++}`;this.vehicleCards.set(key,child);panels.append(child);}
+      child.setConfig({...v,vehicles:undefined});if(this.data)child.hass=this.data;
+      if(child.getAttribute('appearance')!==(this.getAttribute('appearance')||'light'))child.setAttribute('appearance',this.getAttribute('appearance')||'light');
+      if(!tab){tab=el('button','car-tab');tab.type='button';tab.setAttribute('role','tab');tab.id=`car-tab-${child.id}`;tab.addEventListener('click',()=>this.selectVehicle(key));tab.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const all=[...this.vehicleCards.keys()];const next=e.key==='Home'?all[0]:e.key==='End'?all.at(-1)!:all[(all.indexOf(key)+(e.key==='ArrowRight'?1:-1)+all.length)%all.length];this.selectVehicle(next);this.vehicleTabs.get(next)?.focus({preventScroll:true});});this.vehicleTabs.set(key,tab);tabs.append(tab);}
+      setText(tab,v.name||v.prefix||`Car ${i+1}`);tab.title=tab.textContent||'';tab.setAttribute('aria-controls',child.id);child.setAttribute('aria-labelledby',tab.id);
+    });
+    if(this.requestedVehicle!==requested||!keys.has(this.selectedVehicle))this.selectedVehicle=keys.has(requested)?requested:[...keys][0]||'';
+    this.requestedVehicle=requested;this.showVehicle();
+  }
+  private stepVehicle(direction:number){const keys=[...this.vehicleCards.keys()];const at=keys.indexOf(this.selectedVehicle);const next=at+direction;if(next>=0&&next<keys.length)this.selectVehicle(keys[next]);}
+  private selectVehicle(key:string){if(key===this.selectedVehicle||!this.vehicleCards.has(key))return;this.selectedVehicle=key;this.showVehicle();this.dispatchEvent(new CustomEvent('flatwhite-car-selected',{detail:{device:this.activeConfig.device,key},bubbles:true,composed:true}));}
+  private showVehicle(){for(const [key,child] of this.vehicleCards){const on=key===this.selectedVehicle;child.hidden=!on;const tab=this.vehicleTabs.get(key)!;tab.setAttribute('aria-selected',String(on));tab.tabIndex=on?0:-1;}const tab=this.vehicleTabs.get(this.selectedVehicle),tabs=tab?.parentElement;if(tab&&tabs){if(tab.offsetLeft<tabs.scrollLeft)tabs.scrollLeft=tab.offsetLeft;else if(tab.offsetLeft+tab.offsetWidth>tabs.scrollLeft+tabs.clientWidth)tabs.scrollLeft=tab.offsetLeft+tab.offsetWidth-tabs.clientWidth;}}
 
   private ids: Partial<Record<CarKey, string>> = {};
   private get make() { return carMake(this.config); }
@@ -179,6 +234,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private applyAppearance() {
+    for(const child of this.vehicleCards.values())if(child.getAttribute('appearance')!==(this.getAttribute('appearance')||'light'))child.setAttribute('appearance',this.getAttribute('appearance')||'light');
     const card = this.nodes.card;
     if (!card) return;
     const dark = this.getAttribute('appearance') === 'dark';
@@ -187,6 +243,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private build() {
+    if(this.config.vehicles&&this.config.vehicles.length>1){this.buildVehicles();return;}
     this.ids = carIds(this.config);
     if (this.nodes.card || !hasCar(this.config)) return;
     const style = el('style');
@@ -394,6 +451,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private update() {
+    if(this.fleet){for(const child of this.vehicleCards.values()){if(child.getAttribute('appearance')!==(this.getAttribute('appearance')||'light'))child.setAttribute('appearance',this.getAttribute('appearance')||'light');if(this.data)child.hass=this.data;}return;}
     if (!this.nodes.card || !this.data) return;
     const n = this.nodes;
     const stellantis = this.make === 'stellantis';

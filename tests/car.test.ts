@@ -244,7 +244,7 @@ describe('Choosing a car by Home Assistant device', () => {
     home.setConfig({ car: { device: 'car2' } });
     document.body.append(home);
     home.hass = hass;
-    const car = () => home.shadowRoot.querySelector('flatwhite-tesla-card');
+    const car = () => { const outer = home.shadowRoot.querySelector('flatwhite-tesla-card'); return outer?.shadowRoot.querySelector('flatwhite-tesla-card:not([hidden])') || outer; };
     expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('Family car');
     expect(car()?.shadowRoot.querySelector('.level')?.textContent).toBe('42');
     expect(car()?.shadowRoot.querySelector('.car img')?.getAttribute('data-photo')).toBe('/local/stellantis_vehicles/vr4.png');
@@ -259,4 +259,81 @@ describe('Choosing a car by Home Assistant device', () => {
     home.setConfig({ discover: false, car: { device: 'car2' } });
     expect(car()?.shadowRoot.querySelector('h2')?.textContent).toBe('Family car');
   });
+
+  test('each car keeps its own controls, pending command and unlock confirmation', async () => {
+    const { hass, calls } = twoCars();
+    const config = discover(hass).tesla!;
+    expect(config.vehicles?.length).toBe(2);
+    const card = document.createElement('flatwhite-tesla-card') as any;
+    card.setConfig(config); document.body.append(card); card.hass = hass;
+    const root = card.shadowRoot as ShadowRoot;
+    const active = () => root.querySelector('flatwhite-tesla-card:not([hidden])')!.shadowRoot!;
+    const choose = (name: string) => ([...root.querySelectorAll('button')] as HTMLButtonElement[]).find(b => b.textContent === name)!.click();
+    expect(active().querySelector('h2')?.textContent).toBe('e-208');
+    (active().querySelectorAll('button.action')[0] as HTMLElement).click();
+    expect(active().querySelector('.armed')).not.toBeNull();
+    choose('Family car');
+    expect(active().querySelector('.armed')).toBeNull();
+    expect(active().querySelector('.level')?.textContent).toBe('42');
+    (active().querySelectorAll('button.action')[1] as HTMLElement).click();
+    await Promise.resolve(); await Promise.resolve();
+    expect(calls).toEqual([['button', 'press', { entity_id: 'button.vr4_klima_start' }]]);
+    expect(active().querySelector('.busy')?.textContent).toContain('Sending');
+    choose('e-208');
+    expect(active().querySelector('.busy')).toBeNull();
+    choose('Family car');
+    expect(active().querySelector('.busy')?.textContent).toContain('Sending');
+    hass.states['binary_sensor.vr4_vorklimatisierung'] = { ...hass.states['binary_sensor.vr4_vorklimatisierung'], state: 'on' };
+    card.hass = { ...hass, states: { ...hass.states } };
+    expect(active().querySelector('.busy')).toBeNull();
+    expect(active().textContent).toContain('Climate on');
+  });
+
+  test('unrelated state updates preserve the selected car and every child node', () => {
+    const { hass } = twoCars();
+    const card = document.createElement('flatwhite-tesla-card') as any;
+    card.setConfig(discover(hass).tesla!); document.body.append(card); card.hass = hass;
+    const root = card.shadowRoot as ShadowRoot;
+    (root.querySelectorAll('.car-tab')[1] as HTMLElement).click();
+    const child = root.querySelector('flatwhite-tesla-card:not([hidden])')!;
+    const nodes = [...child.shadowRoot!.querySelectorAll('*')];
+    card.hass = { ...hass, states: { ...hass.states, 'sensor.unrelated': ent('sensor.unrelated', '99') } };
+    expect(card.activeConfig.device).toBe('car2');
+    expect([...child.shadowRoot!.querySelectorAll('*')]).toEqual(nodes);
+  });
+
+  test('vertical gestures and gestures on action buttons never switch cars', () => {
+    const { hass } = twoCars();
+    const card = document.createElement('flatwhite-tesla-card') as any;
+    card.setConfig(discover(hass).tesla!); document.body.append(card); card.hass = hass;
+    const child = card.shadowRoot.querySelector('flatwhite-tesla-card:not([hidden])');
+    const send = (target: HTMLElement, type: string, touches: any[], changedTouches: any[] = []) => {
+      const event = new Event(type, { bubbles: true, composed: true });
+      Object.assign(event, { touches, changedTouches }); target.dispatchEvent(event);
+    };
+    const photo = child.shadowRoot.querySelector('.car');
+    send(photo, 'touchstart', [{ clientX: 200, clientY: 100 }]);
+    send(photo, 'touchend', [], [{ clientX: 100, clientY: 260 }]);
+    expect(card.activeConfig.device).toBe('car1');
+    const action = child.shadowRoot.querySelector('.action');
+    send(action, 'touchstart', [{ clientX: 200, clientY: 100 }]);
+    send(action, 'touchend', [], [{ clientX: 80, clientY: 100 }]);
+    expect(card.activeConfig.device).toBe('car1');
+  });
+
+  test('tabs support arrow keys and single-car cards have no switcher', () => {
+    const { hass } = twoCars();
+    const card = document.createElement('flatwhite-tesla-card') as any;
+    card.setConfig(discover(hass).tesla!); document.body.append(card); card.hass = hass;
+    const root = card.shadowRoot as ShadowRoot;
+    const tabs = root.querySelectorAll('.car-tab');
+    tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(card.activeConfig.device).toBe('car2');
+    const one = discover(stellantisHass().hass).tesla!;
+    card.setConfig(one);
+    expect(root.querySelector('.car-tabs')).toBeNull();
+    expect(root.querySelector('h2')?.textContent).toBe('e-208');
+  });
+
 });
