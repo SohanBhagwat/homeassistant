@@ -2,17 +2,38 @@
   "name": "flatwhite-ha",
   "version": "1.4.1",
   "description": "Flatwhite: a Liquid Glass dashboard for Home Assistant.",
-  "private": true,
+  "keywords": [
+    "home-assistant",
+    "lovelace",
+    "hacs",
+    "custom-card",
+    "dashboard",
+    "liquid-glass"
+  ],
+  "homepage": "https://github.com/flatwhiteflow/flatwhite-ha#readme",
+  "bugs": "https://github.com/flatwhiteflow/flatwhite-ha/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flatwhiteflow/flatwhite-ha.git"
+  },
+  "license": "MIT",
   "type": "module",
+  "main": "./dist/flatwhite-home.js",
+  "browser": "./dist/flatwhite-home.js",
+  "exports": "./dist/flatwhite-home.js",
+  "files": [
+    "dist/flatwhite-home.js"
+  ],
+  "sideEffects": true,
   "scripts": {
     "build": "bun build src/index.ts --outfile dist/flatwhite-home.js --minify --target browser",
     "check": "tsc -p . --noEmit",
-    "test": "TZ=Europe/Dublin bun test"
+    "test": "TZ=Europe/Dublin bun test",
+    "prepublishOnly": "bun run check && bun run build"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "happy-dom": "^21.0.4",
     "typescript": "^5.6.0"
-  },
-  "license": "MIT"
+  }
 }
