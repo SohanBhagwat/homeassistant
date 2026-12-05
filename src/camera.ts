@@ -1,0 +1,358 @@
+import { el, icon, connected, emitError, setChildren, setText, moreInfo, type Hass, type Entity } from './types';
+import css from './camera.css' with { type: 'text' };
+import glass from './glass.css' with { type: 'text' };
+
+/**
+ * Camera card: a calm live view, and for Tapo cameras (tapo_control) the privacy switch, a round
+ * pad for pan / tilt, saved positions and what to detect. Any other `camera.*` gets the live view.
+ *
+ * Tapo entities share a prefix (the camera's name): `switch.<prefix>_privacy`,
+ * `button.<prefix>_move_left`, `select.<prefix>_move_to_preset`, `select.<prefix>_person_detection` …
+ * tapo_control names them in English whatever the UI language, so the prefix is stable.
+ *
+ * The stream only plays while the card is on screen and the page is visible: a live video
+ * decoding behind the fold costs a phone dearly (see #10).
+ */
+export interface CameraConfig {
+  type?: string;
+  /** The camera entity to show, e.g. camera.garden_hd_stream. */
+  entity: string;
+  /** Tapo prefix, e.g. "garden" for switch.garden_privacy. Without it only the live view is shown. */
+  prefix?: string;
+  name?: string;
+  /** Binary sensors (motion, person, pet …) for the "Happening now" capsule and the status line. */
+  events?: string[];
+}
+
+export type Detect = 'people' | 'pets' | 'both' | 'off';
+const DETECT: [Detect, string][] = [['people', 'People'], ['pets', 'Pets'], ['both', 'Both'], ['off', 'Off']];
+const MOVES: [string, string, string][] = [['up', 'Tilt up', 'mdi:chevron-up'], ['left', 'Pan left', 'mdi:chevron-left'], ['right', 'Pan right', 'mdi:chevron-right'], ['down', 'Tilt down', 'mdi:chevron-down']];
+/** Without a live stream element, a snapshot is refreshed this often while visible. */
+const SNAPSHOT_MS = 10000;
+
+/** What the detection selects say, as one choice. */
+export function detectState(person?: string, pet?: string): Detect {
+  const on = (s?: string) => !!s && s !== 'off' && s !== 'unknown' && s !== 'unavailable';
+  return on(person) && on(pet) ? 'both' : on(person) ? 'people' : on(pet) ? 'pets' : 'off';
+}
+/** The option to use for "on": what it was before if it wasn't off, else normal, else any non-off option. */
+export function onOption(entity?: Entity) {
+  const options: string[] = Array.isArray(entity?.attributes.options) ? entity!.attributes.options : [];
+  const s = entity?.state;
+  if (s && s !== 'off' && options.includes(s)) return s;
+  return options.includes('normal') ? 'normal' : options.find((o) => o !== 'off') ?? 'normal';
+}
+/** Which of the camera's event sensors are on, as a short phrase ("Person", "Motion and pet"). */
+export function cameraEvents(hass: Hass, config?: CameraConfig) {
+  const on = (config?.events ?? []).filter((id) => hass.states[id]?.state === 'on');
+  const kind = (id: string) => {
+    const e = hass.states[id];
+    const text = `${id} ${e?.attributes.device_class ?? ''}`.toLowerCase();
+    return /person|people|human/.test(text) ? 'person' : /pet|dog|cat|animal/.test(text) ? 'pet' : /vehicle|car/.test(text) ? 'vehicle' : 'motion';
+  };
+  const order = ['person', 'pet', 'vehicle', 'motion'];
+  const words = [...new Set(on.map(kind))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (!words.length) return '';
+  const phrase = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+}
+
+export class FlatwhiteCameraCard extends HTMLElement {
+  private root = this.attachShadow({ mode: 'open' });
+  private config: CameraConfig = { entity: '' };
+  private data?: Hass;
+  private nodes: Record<string, HTMLElement> = {};
+  private detectButtons: { value: Detect; button: HTMLButtonElement }[] = [];
+  private moveButtons: HTMLButtonElement[] = [];
+  private stream?: HTMLElement & Record<string, any>;
+  private snapshot?: HTMLImageElement;
+  private snapTimer?: ReturnType<typeof setInterval>;
+  private visible = false;
+  private io?: IntersectionObserver;
+  private busy = '';
+
+  static get observedAttributes() { return ['appearance']; }
+  attributeChangedCallback() { this.applyAppearance(); }
+
+  setConfig(config: CameraConfig) {
+    if (!config.entity?.startsWith('camera.')) throw new Error('Set the camera entity, e.g. camera.garden_hd_stream.');
+    this.config = { ...config };
+    this.nodes = {};
+    this.detectButtons = [];
+    this.moveButtons = [];
+    this.dropStream();
+    this.build();
+    this.update();
+  }
+  set hass(value: Hass) { this.data = value; this.update(); }
+  get hass() { return this.data as Hass; }
+  connectedCallback() {
+    this.build();
+    this.update();
+    document.addEventListener('visibilitychange', this.onVisibility);
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.io ??= new IntersectionObserver((entries) => { this.visible = entries.some((e) => e.isIntersecting); this.update(); });
+      this.io.observe(this);
+    } else this.visible = true;
+  }
+  disconnectedCallback() {
+    this.io?.disconnect();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.dropStream();
+  }
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 12, rows: 5, min_columns: 6, min_rows: 4 }; }
+  static getStubConfig(hass: Hass) {
+    const entity = Object.keys(hass.states).find((e) => e.startsWith('camera.')) || 'camera.front_door';
+    return { entity };
+  }
+
+  private onVisibility = () => this.update();
+  private eid(domain: string, suffix: string) { return this.config.prefix ? `${domain}.${this.config.prefix}_${suffix}` : ''; }
+  private e(domain: string, suffix: string): Entity | undefined { const id = this.eid(domain, suffix); return id ? this.data?.states[id] : undefined; }
+
+  private applyAppearance() {
+    const card = this.nodes.card;
+    if (!card) return;
+    const dark = this.getAttribute('appearance') === 'dark';
+    card.classList.toggle('dark', dark);
+    card.classList.toggle('light', !dark);
+  }
+
+  private build() {
+    if (this.nodes.card || !this.config.entity) return;
+    const style = el('style');
+    style.textContent = css + glass;
+    const card = el('article', 'camera light');
+    this.nodes.card = card;
+
+    const head = el('header');
+    const titles = el('div', 'titles');
+    this.nodes.name = el('h2');
+    this.nodes.status = el('p', 'status');
+    titles.append(this.nodes.name, this.nodes.status);
+    this.nodes.privacy = el('button', 'privacy');
+    (this.nodes.privacy as HTMLButtonElement).type = 'button';
+    this.nodes.privacy.append(icon('mdi:eye-off-outline'), el('span', 'privacy-label'));
+    this.nodes.privacy.addEventListener('click', () => {
+      const on = this.e('switch', 'privacy')?.state === 'on';
+      void this.call('privacy', 'switch', on ? 'turn_off' : 'turn_on', { entity_id: this.eid('switch', 'privacy') });
+    });
+    head.append(titles, this.nodes.privacy);
+
+    const view = el('div', 'view');
+    view.addEventListener('click', (ev) => { if (ev.target === view || (ev.target as HTMLElement).classList.contains('snapshot')) moreInfo(this, this.config.entity); });
+    this.nodes.view = view;
+    this.nodes.screen = el('div', 'screen');
+    const veil = el('div', 'veil');
+    veil.append(icon('mdi:eye-off-outline'), el('span', 'veil-text'));
+    this.nodes.veil = veil;
+    this.nodes.veilText = veil.querySelector('.veil-text') as HTMLElement;
+    view.append(this.nodes.screen, veil);
+
+    const controls = el('div', 'controls');
+    const pad = el('div', 'pad');
+    pad.setAttribute('role', 'group');
+    pad.setAttribute('aria-label', 'Pan and tilt');
+    for (const [dir, label, glyph] of MOVES) {
+      const b = el('button', `move move-${dir}`);
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.dataset.dir = dir;
+      b.append(icon(glyph));
+      b.addEventListener('click', () => void this.call(`move-${dir}`, 'button', 'press', { entity_id: this.eid('button', `move_${dir}`) }));
+      this.moveButtons.push(b);
+      pad.append(b);
+    }
+    const hub = el('span', 'hub');
+    hub.append(icon('mdi:cctv'));
+    pad.append(hub);
+    this.nodes.pad = pad;
+
+    const side = el('div', 'side');
+    const presetField = el('label', 'field');
+    presetField.append(el('span', '', 'Go to'));
+    const preset = el('select');
+    preset.addEventListener('change', () => {
+      const option = preset.value;
+      if (!option) return;
+      preset.value = '';
+      void this.call('preset', 'select', 'select_option', { entity_id: this.eid('select', 'move_to_preset'), option });
+    });
+    presetField.append(preset);
+    this.nodes.presetField = presetField;
+    this.nodes.preset = preset;
+
+    const detect = el('div', 'detect');
+    detect.append(el('span', 'detect-label', 'Detect'));
+    const segs = el('div', 'segmented');
+    segs.setAttribute('role', 'radiogroup');
+    segs.setAttribute('aria-label', 'Detect');
+    for (const [value, label] of DETECT) {
+      const b = el('button', 'segment', label);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.addEventListener('click', () => void this.setDetect(value));
+      this.detectButtons.push({ value, button: b });
+      segs.append(b);
+    }
+    detect.append(segs);
+    this.nodes.detect = detect;
+    side.append(presetField, detect);
+    controls.append(pad, side);
+    this.nodes.controls = controls;
+
+    this.nodes.error = el('p', 'error');
+    this.nodes.error.setAttribute('role', 'alert');
+    this.nodes.error.hidden = true;
+
+    card.append(head, view, controls, this.nodes.error);
+    this.root.replaceChildren(style, card);
+    this.applyAppearance();
+  }
+
+  private async setDetect(value: Detect) {
+    const person = this.e('select', 'person_detection');
+    const pet = this.e('select', 'pet_detection');
+    const motion = this.e('select', 'motion_detection');
+    const want = (entity: Entity | undefined, on: boolean) => entity ? [{ entity_id: entity.entity_id, option: on ? onOption(entity) : 'off', state: entity.state }] : [];
+    // People / pets / both choose the AI detections; off turns every detection off, motion included.
+    const changes = [...want(person, value === 'people' || value === 'both'), ...want(pet, value === 'pets' || value === 'both'), ...(value === 'off' ? want(motion, false) : [])]
+      .filter((c) => c.option !== c.state);
+    if (!changes.length) return;
+    await this.call('detect', '', '', {}, () => Promise.all(changes.map((c) => this.data!.callService('select', 'select_option', { entity_id: c.entity_id, option: c.option }))));
+  }
+
+  private async call(id: string, domain: string, service: string, data: Record<string, unknown>, run?: () => Promise<unknown>) {
+    if (this.busy || !this.data) return;
+    this.busy = id;
+    this.setError('');
+    this.update();
+    try {
+      await (run ? run() : this.data.callService(domain, service, data));
+    } catch (err) {
+      const message = `The camera didn't respond: ${(err as Error)?.message || 'try again'}`;
+      this.setError(message);
+      emitError(this, message);
+    } finally {
+      this.busy = '';
+      this.update();
+    }
+  }
+
+  private setError(message: string) {
+    if (!this.nodes.error) return;
+    setText(this.nodes.error, message);
+    this.nodes.error.hidden = !message;
+  }
+
+  /** The live view: HA's own stream element when there is one (WebRTC / HLS), else a refreshed snapshot. */
+  private showStream(cam: Entity) {
+    const Stream = customElements.get('ha-camera-stream');
+    if (Stream) {
+      this.dropSnapshot();
+      if (!this.stream) {
+        this.stream = document.createElement('ha-camera-stream') as HTMLElement & Record<string, any>;
+        this.stream.className = 'stream';
+        this.stream.muted = true;
+        this.stream.controls = false;
+        this.stream.allowExoPlayer = false;
+        this.nodes.screen.replaceChildren(this.stream);
+      }
+      if (this.stream.hass !== this.data) this.stream.hass = this.data;
+      if (this.stream.stateObj !== cam) this.stream.stateObj = cam;
+      return;
+    }
+    if (!this.snapshot) {
+      this.snapshot = el('img', 'snapshot');
+      this.snapshot.alt = this.config.name || 'Camera';
+      this.nodes.screen.replaceChildren(this.snapshot);
+      this.snapTimer = setInterval(() => this.refreshSnapshot(true), SNAPSHOT_MS);
+    }
+    this.refreshSnapshot(false);
+  }
+  private refreshSnapshot(force: boolean) {
+    const cam = this.data?.states[this.config.entity];
+    if (!this.snapshot || !cam) return;
+    const token = cam.attributes.access_token;
+    const base = `/api/camera_proxy/${cam.entity_id}?token=${encodeURIComponent(token ?? '')}`;
+    if (!force && this.snapshot.dataset.base === base) return;
+    this.snapshot.dataset.base = base;
+    this.snapshot.src = `${base}&t=${Date.now()}`;
+  }
+  private dropSnapshot() {
+    if (this.snapTimer) clearInterval(this.snapTimer);
+    this.snapTimer = undefined;
+    this.snapshot?.remove();
+    this.snapshot = undefined;
+  }
+  private dropStream() {
+    this.dropSnapshot();
+    this.stream?.remove();
+    this.stream = undefined;
+  }
+
+  private update() {
+    if (!this.nodes.card || !this.data) return;
+    const n = this.nodes;
+    const cam = this.data.states[this.config.entity];
+    const online = connected(this.data) && !!cam && cam.state !== 'unavailable';
+    const privacyEntity = this.e('switch', 'privacy');
+    const privacy = privacyEntity?.state === 'on';
+    const events = cameraEvents(this.data, this.config);
+
+    setText(n.name, this.config.name || String(cam?.attributes.friendly_name || 'Camera'));
+    setText(n.status, !cam ? 'Camera not found' : !online ? 'Offline' : privacy ? 'Privacy mode on' : events ? `${events} detected` : 'Live');
+    n.card.classList.toggle('alert', !!events && !privacy);
+
+    // The privacy switch, only for cameras that have one. It names its state; a tap does the opposite.
+    n.privacy.hidden = !privacyEntity;
+    n.privacy.classList.toggle('on', privacy);
+    setText(n.privacy.querySelector('.privacy-label')!, privacy ? 'Private' : 'Privacy');
+    n.privacy.setAttribute('aria-pressed', String(privacy));
+    n.privacy.setAttribute('aria-label', privacy ? 'Privacy mode is on. Turn it off' : 'Turn privacy mode on');
+    (n.privacy as HTMLButtonElement).disabled = !connected(this.data) || (!!this.busy && this.busy !== 'privacy');
+
+    // Only stream while someone can see it.
+    const play = online && !privacy && this.visible && document.visibilityState !== 'hidden';
+    if (play && cam) this.showStream(cam);
+    else this.dropStream();
+    n.veil.hidden = play || (online && !privacy && !this.visible);
+    setText(n.veilText, !cam ? 'Camera not found' : !online ? 'The camera is offline' : privacy ? 'Privacy mode is on' : '');
+    const veilGlyph = privacy ? 'mdi:eye-off-outline' : 'mdi:cctv-off';
+    setChildren(n.veil, veilGlyph, () => [icon(veilGlyph), n.veilText]);
+
+    // Pan / tilt: only the directions the camera has; none while private (the camera ignores them).
+    let moves = 0;
+    for (const b of this.moveButtons) {
+      const has = !!this.e('button', `move_${b.dataset.dir}`);
+      b.hidden = !has;
+      if (has) moves++;
+      b.disabled = !online || privacy || (!!this.busy && this.busy !== `move-${b.dataset.dir}`);
+      b.classList.toggle('busy', this.busy === `move-${b.dataset.dir}`);
+    }
+    n.pad.hidden = !moves;
+
+    const preset = this.e('select', 'move_to_preset');
+    const presets: string[] = Array.isArray(preset?.attributes.options) ? preset!.attributes.options : [];
+    n.presetField.hidden = !presets.length;
+    setChildren(n.preset, presets.join('\u0000'), () => {
+      const blank = el('option', '', 'Saved position…');
+      blank.value = '';
+      return [blank, ...presets.map((p) => { const o = el('option', '', p); o.value = p; return o; })];
+    });
+    (n.preset as HTMLSelectElement).disabled = !online || privacy || !!this.busy;
+
+    const person = this.e('select', 'person_detection');
+    const pet = this.e('select', 'pet_detection');
+    n.detect.hidden = !person || !pet;
+    const current = detectState(person?.state, pet?.state);
+    for (const { value, button: b } of this.detectButtons) {
+      b.classList.toggle('selected', value === current);
+      b.setAttribute('aria-checked', String(value === current));
+      b.disabled = !online || (!!this.busy && this.busy !== 'detect');
+    }
+    n.controls.hidden = n.pad.hidden && n.presetField.hidden && n.detect.hidden;
+  }
+}

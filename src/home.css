@@ -124,6 +124,7 @@ flatwhite-coffee-card, .media-card { min-height: 380px; }
 .bento > .media-card { order: 3; } .bento > flatwhite-coffee-card { order: 4; } .bento > flatwhite-tv-card { order: 5; }
 .bento > .lights-section { order: 6; }
 .bento > flatwhite-dishwasher-card { order: 7; } .bento > flatwhite-tesla-card { order: 8; } .bento > flatwhite-vacuum-card { order: 9; }
+.bento > flatwhite-camera-card { order: 10; grid-column: 1 / -1; }
 .bento > flatwhite-energy-card { order: 10; grid-column: 1 / -1; }
 .bento > .glances { order: 11; }
 /* The printer is a fourth appliance. With four, the appliance row is four across on a wide screen and

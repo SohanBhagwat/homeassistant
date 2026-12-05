@@ -65,6 +65,7 @@ Flatwhite is the opposite trade:
 - **Dishwasher** (Home Connect): progress ring, finish time, programs, options and salt / rinse aid refill warnings when the corresponding Home Connect event sensors are available.
 - **Car**: Tesla (Tesla Fleet): battery arc, range, lock, climate, sentry, frunk; while the car sleeps it shows the last known values instead of "unknown". Peugeot, Citroën, Opel, DS, Fiat (Stellantis Vehicles): battery, range, charging, lock / unlock, climate, start / stop charging and the 80 % limit, with the photo of your car.
 - **Robot vacuum** (Dreame / Mova): live map where you **tap rooms to clean just those**, plus suction, water and route.
+- **Camera**: a calm live view of any camera, streaming only while it's on screen. Tapo cameras (Tapo: Cameras Control) also get privacy mode, a round pad for pan / tilt, saved positions and People / Pets / Both / Off detection; a person or motion shows under "Happening now".
 - **3D printer** (Bambu Lab): live camera while printing, progress and layers, temperatures and AMS filament colours.
 
 **Electricity**
@@ -147,6 +148,7 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | Robot vacuum | Your vacuum. |
 | 3D printer | Bambu Lab (`sensor.…_print_status`). |
 | Dishwasher | Home Connect, when the appliance is a dishwasher. |
+| Camera | Tapo: Cameras Control first (its floodlight and speaker stay out of Lights and Listening), otherwise any `camera.*`. |
 | Network | Ping and Speedtest.net, plus TechnitiumDNS and Tailscale devices when you have them. |
 | Electricity | The grid consumption (and its cost) you chose in **Settings → Energy**. |
 
@@ -199,6 +201,7 @@ media:
   - { entity: media_player.tv, name: TV, room: living_room }
 tesla: { prefix: my_model_3, name: Model 3 }     # entity prefix, e.g. sensor.my_model_3_battery_level
 vacuum: vacuum.my_robot
+camera: { entity: camera.garden_hd_stream, prefix: garden }   # prefix: Tapo controls (switch.garden_privacy …); leave out for live view only
 printer: { prefix: p1s_01p00a000000000 }   # Bambu Lab entity prefix, e.g. sensor.p1s_…_print_status
 network:
   ping: binary_sensor.1_1_1_1   # Ping integration (enable its round-trip and packet-loss sensors)
@@ -224,6 +227,7 @@ placement:                     # which room page shows each appliance (all appea
   printer: studio
   network: hallway
   energy: hallway              # optional; electricity shows on the overview either way
+  camera: garden
   # printer: none              # none = overview only, no room page
 customise:                     # what Customise writes; you can also write it by hand
   rooms:

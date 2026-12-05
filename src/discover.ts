@@ -10,12 +10,13 @@ import {STELLANTIS,type CarKey} from './tesla';
 export interface Room {id:string;name:string;icon:string;}
 export interface Light {entity:string;name:string;room:string;icon?:string;door?:string;}
 export interface Media {entity:string;name:string;room:string;}
-type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy';
+type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy'|'camera';
 export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
   tesla?:{prefix?:string;name?:string;make?:'stellantis';entities?:Partial<Record<CarKey,string>>};vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
   network?:{ping?:string;speedtest?:string;dns?:string;devices?:{prefix:string;name?:string;icon?:string}[]};
   energy?:{statistic:string;cost?:string;power?:string};
+  camera?:{entity:string;prefix?:string;name?:string;events?:string[]};
   placement?:Partial<Record<Card,string>>;
 }
 
@@ -64,14 +65,18 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
 
   out.weather=ids.find(id=>id==='weather.forecast_home')||ids.find(id=>id.startsWith('weather.'));
 
+  // A camera's floodlight and speaker belong to the camera card, not to Lights or Listening.
+  const cameraDevices=new Set(ids.filter(id=>id.startsWith('camera.')).map(id=>reg[id]?.device_id).filter(Boolean));
+  const onCamera=(id:string)=>platform(id)==='tapo_control'||cameraDevices.has(reg[id]?.device_id);
+
   // Lights: every visible light in an area. Light groups are skipped: their members are already here.
   const lights:Light[]=[];
-  for(const id of ids){if(!id.startsWith('light.')||!visible(id))continue;const e=hass.states[id];if(Array.isArray(e.attributes.entity_id)||e.attributes.is_hue_group)continue;const room=areaOf(id);if(!room)continue;const name=shortName(id,room);lights.push({entity:id,name,room,icon:reg[id]?.icon||e.attributes.icon||pick(LIGHT_ICONS,name,'mdi:lightbulb-outline')});}
+  for(const id of ids){if(!id.startsWith('light.')||!visible(id)||onCamera(id))continue;const e=hass.states[id];if(Array.isArray(e.attributes.entity_id)||e.attributes.is_hue_group)continue;const room=areaOf(id);if(!room)continue;const name=shortName(id,room);lights.push({entity:id,name,room,icon:reg[id]?.icon||e.attributes.icon||pick(LIGHT_ICONS,name,'mdi:lightbulb-outline')});}
   if(lights.length)out.lights=lights;
 
   // Speakers and TVs in an area.
   const media:Media[]=[];
-  for(const id of ids){if(!id.startsWith('media_player.')||!visible(id))continue;const room=areaOf(id);if(!room)continue;media.push({entity:id,name:shortName(id,room),room});}
+  for(const id of ids){if(!id.startsWith('media_player.')||!visible(id)||onCamera(id))continue;const room=areaOf(id);if(!room)continue;media.push({entity:id,name:shortName(id,room),room});}
   if(media.length)out.media=media;
   out.tv=media.find(m=>hass.states[m.entity]?.attributes.device_class==='tv')?.entity;
 
@@ -104,6 +109,16 @@ function run(hass:Hass,exclude:Set<string>):Discovered{
     const devs=ids.filter(id=>platform(id)==='tailscale'&&prefixOf(id,'binary_sensor','_client')!==undefined).map(id=>{const d=device(id);return {prefix:prefixOf(id,'binary_sensor','_client')!,name:d?.name_by_user||d?.name||undefined};});
     out.network={ping,speedtest:speed?prefixOf(speed,'sensor','_download'):undefined,dns:dns?prefixOf(dns,'switch','_enable_ad_blocking'):undefined,devices:devs.length?devs:undefined};
     place('network',ping||speed);
+  }
+  // Camera: a Tapo camera (tapo_control) first, for its controls; otherwise any camera, for the live view.
+  const cams=ids.filter(id=>id.startsWith('camera.')&&visible(id));const tapo=cams.filter(id=>platform(id)==='tapo_control');
+  const cam=tapo.find(id=>id.endsWith('_hd_stream'))||tapo[0]||cams[0];
+  if(cam){
+    const m=/^camera\.(.+)_(hd|sd)_stream$/.exec(cam);const dev=reg[cam]?.device_id;const d=device(cam);
+    // Its motion / person / pet sensors, for "Happening now".
+    const events=dev?ids.filter(id=>id.startsWith('binary_sensor.')&&reg[id]?.device_id===dev&&(/motion|occupancy|presence/.test(String(hass.states[id]?.attributes.device_class||''))||/motion|person|people|pet|vehicle/.test(id))):[];
+    out.camera={entity:cam,prefix:platform(cam)==='tapo_control'&&m?m[1]:undefined,name:d?.name_by_user||d?.name||undefined,events:events.length?events:undefined};
+    place('camera',cam);
   }
   out.energy=energyFrom(energyPrefs);
   if(Object.keys(placement).length)out.placement=placement;
