@@ -193,6 +193,7 @@ rooms:                          # ids are your area ids, so lights it finds land
 lights:
   - { entity: light.sofa_lamp, name: Sofa lamp, room: living_room, icon: mdi:floor-lamp-outline }
   - { entity: light.wardrobe, name: Wardrobe, room: hallway, door: binary_sensor.wardrobe_door }   # optional door sensor on the tile
+lights_grouping: room           # overview Lights card: a heading and an all on / off button per room
 media:
   - { entity: media_player.sonos_one, name: Sonos One, room: living_room }
   - { entity: media_player.tv, name: TV, room: living_room }

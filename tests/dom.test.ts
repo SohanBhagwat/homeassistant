@@ -540,3 +540,50 @@ describe('Dishwasher refill warnings', async () => {
     expect(warnings().every(n=>n.hidden)).toBe(true);
   });
 });
+
+describe('Lights grouped by room', async () => {
+  const { FlatwhiteHomeCard, lightGroups } = await import('../src/home');
+  const rooms = [{ id: 'kitchen', name: 'Kitchen', icon: 'mdi:silverware' }, { id: 'living', name: 'Living room', icon: 'mdi:sofa' }];
+  const lights = [
+    { entity: 'light.sofa', name: 'Sofa', room: 'living' }, { entity: 'light.island', name: 'Island', room: 'kitchen' },
+    { entity: 'light.lamp', name: 'Lamp', room: 'living' }, { entity: 'light.attic', name: 'Attic', room: 'attic' },
+  ];
+  test('rooms in the room bar\'s order; lights of rooms not shown come last', () => {
+    expect(lightGroups(lights, rooms).map(g => [g.room?.id, g.lights.map(l => l.name)])).toEqual([
+      ['kitchen', ['Island']], ['living', ['Sofa', 'Lamp']], [undefined, ['Attic']],
+    ]);
+  });
+  const ent = (entity_id: string, state: string) => ({ entity_id, state, attributes: { brightness: 200, supported_color_modes: ['brightness'] } });
+  const setup = async (grouping?: 'room') => {
+    const calls: unknown[][] = [];
+    const card = mount<any>(FlatwhiteHomeCard);
+    card.setConfig({ discover: false, rooms, lights, lights_grouping: grouping });
+    document.body.append(card);
+    card.hass = {
+      states: Object.fromEntries([ent('light.sofa', 'on'), ent('light.island', 'off'), ent('light.lamp', 'off'), ent('light.attic', 'off')].map(e => [e.entity_id, e])),
+      user: { name: 'Sam' }, locale: { language: 'en-IE' }, themes: { darkMode: false }, connection: { connected: true },
+      callService: async (...a: unknown[]) => { calls.push(a); }, callWS: async () => ({}),
+    };
+    await settle();
+    return { calls, root: card.shadowRoot as ShadowRoot };
+  };
+  test('a heading and an all on / off button per room', async () => {
+    const { root, calls } = await setup('room');
+    const section = root.querySelector('.lights-section')!;
+    expect([...section.querySelectorAll('.light-group h3')].map(h => h.textContent)).toEqual(['Kitchen', 'Living room', 'Other']);
+    expect(section.querySelectorAll('.light-tile').length).toBe(4);
+    const toggles = [...section.querySelectorAll<HTMLButtonElement>('.light-group .room-toggle')];
+    expect(toggles.length).toBe(2);
+    expect(toggles.map(t => t.classList.contains('on'))).toEqual([false, true]);
+    expect(toggles[1].getAttribute('aria-label')).toBe('Turn off all lights in Living room');
+    toggles[1].click();
+    await settle();
+    expect(JSON.stringify(calls)).toContain('light.sofa');
+    expect(JSON.stringify(calls)).not.toContain('light.island');
+  });
+  test('without the option, one grid as before', async () => {
+    const { root } = await setup();
+    expect(root.querySelector('.light-group')).toBeNull();
+    expect(root.querySelectorAll('.lights-section > .lights-grid .light-tile').length).toBe(4);
+  });
+});

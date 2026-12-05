@@ -509,3 +509,8 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 .door-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .55; }
 .door-chip.open { color: #c46f00; }
 .door-chip.open::before { background: #ff9f0a; opacity: 1; box-shadow: 0 0 0 3px rgba(255, 159, 10, .2); }
+/* Lights grouped by room (lights_grouping: room). */
+.lights-section.grouped .light-group + .light-group { margin-top: 22px; }
+.light-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 6px 10px; }
+.light-group-heading h3 { margin: 0; font-size: 15px; font-weight: 650; color: var(--muted); letter-spacing: -.01em; }
+.light-group-heading .room-toggle { width: 32px; height: 32px; }
