@@ -4,14 +4,89 @@ import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
 
 /**
- * Tesla card: a photo of the car, battery with charge limit and range,
+ * Car card: a photo of the car, battery with charge limit and range,
  * charging, lock / sentry / climate state and the few actions worth a tap.
- * Entities are derived from the Tesla Fleet device prefix (e.g. "my_model_3").
+ *
+ * Tesla (Tesla Fleet and friends): entities are derived from the device prefix (e.g. "my_model_3").
+ * Stellantis (Peugeot, Citroën, Opel, DS, Fiat … via stellantis_vehicles): its entity ids are in
+ * the user's language, so discovery maps them by translation_key into `entities` instead.
+ * The card reads everything through these logical keys, whichever make it is.
  */
+export type CarKey =
+  | 'level' | 'range' | 'limit' | 'limit_on' | 'charging' | 'plugged' | 'power' | 'full'
+  | 'status' | 'moving' | 'engine' | 'lock' | 'doors' | 'sentry' | 'location' | 'climate' | 'precond'
+  | 'port' | 'frunk' | 'flash' | 'wake' | 'cabin' | 'outside'
+  | 'lock_btn' | 'unlock_btn' | 'precond_start' | 'precond_stop' | 'charge_start' | 'charge_stop' | 'limit_on_btn' | 'limit_off_btn';
+export type CarMake = 'tesla' | 'stellantis';
+
 export interface TeslaConfig {
   type?: string;
-  prefix: string;
+  /** Tesla device prefix, e.g. "my_model_3". */
+  prefix?: string;
   name?: string;
+  make?: CarMake;
+  /** Entity ids by key; for Stellantis this is the whole mapping, for Tesla it overrides the prefix. */
+  entities?: Partial<Record<CarKey, string>>;
+}
+
+/** Tesla Fleet: [domain, suffix after the device prefix]. */
+const TESLA: Partial<Record<CarKey, [string, string]>> = {
+  level: ['sensor', 'battery_level'], range: ['sensor', 'battery_range'], limit: ['number', 'charge_limit'],
+  charging: ['sensor', 'charging'], power: ['sensor', 'charger_power'], full: ['sensor', 'time_to_full_charge'],
+  status: ['binary_sensor', 'status'], lock: ['lock', 'lock'], sentry: ['switch', 'sentry_mode'], location: ['device_tracker', 'location'],
+  climate: ['climate', 'climate'], port: ['cover', 'charge_port_door'], frunk: ['cover', 'frunk'],
+  flash: ['button', 'flash_lights'], wake: ['button', 'wake'], cabin: ['sensor', 'inside_temperature'], outside: ['sensor', 'outside_temperature'],
+};
+
+/** stellantis_vehicles: [domain, translation_key] (as of 2026.11.2). `wakeup` is left out: it drains the 12 V battery. */
+export const STELLANTIS: Partial<Record<CarKey, [string, string]>> = {
+  level: ['sensor', 'battery'], range: ['sensor', 'autonomy'], limit_on: ['binary_sensor', 'battery_charging_limit'],
+  charging: ['binary_sensor', 'battery_charging'], plugged: ['binary_sensor', 'battery_plugged'],
+  power: ['sensor', 'battery_charging_rate'], full: ['sensor', 'battery_charging_end'],
+  moving: ['binary_sensor', 'moving'], engine: ['binary_sensor', 'engine'], doors: ['binary_sensor', 'doors'],
+  precond: ['binary_sensor', 'preconditioning'], location: ['device_tracker', 'vehicle'], outside: ['sensor', 'temperature'],
+  lock_btn: ['button', 'doors_lock'], unlock_btn: ['button', 'doors_unlock'],
+  precond_start: ['button', 'preconditioning_start'], precond_stop: ['button', 'preconditioning_stop'],
+  charge_start: ['button', 'charge_start'], charge_stop: ['button', 'charge_stop'],
+  limit_on_btn: ['button', 'charge_limit_on'], limit_off_btn: ['button', 'charge_limit_off'],
+};
+/** The charge limit the integration's limit switch sets. */
+const STELLANTIS_LIMIT = 80;
+
+export function carMake(config?: TeslaConfig): CarMake { return config?.make === 'stellantis' ? 'stellantis' : 'tesla'; }
+/** Entity ids by key for this car. */
+export function carIds(config?: TeslaConfig): Partial<Record<CarKey, string>> {
+  if (!config) return {};
+  if (carMake(config) === 'stellantis') return { ...config.entities };
+  const ids: Partial<Record<CarKey, string>> = {};
+  if (config.prefix) for (const [key, [domain, suffix]] of Object.entries(TESLA)) ids[key as CarKey] = `${domain}.${config.prefix}_${suffix}`;
+  return { ...ids, ...config.entities };
+}
+/** Whether there is a car to show. */
+export function hasCar(config?: TeslaConfig) { const ids = carIds(config); return !!(ids.level || ids.range); }
+
+export type ChargeState = 'charging' | 'complete' | 'stopped' | 'disconnected' | '';
+/** One charging vocabulary for both makes. */
+export function chargeState(make: CarMake, state: (key: CarKey) => string | undefined, level?: number, limit?: number): ChargeState {
+  if (make === 'tesla') {
+    const c = (state('charging') ?? '').toLowerCase();
+    return c === 'charging' || c === 'starting' ? 'charging' : c === 'complete' ? 'complete' : c === 'stopped' ? 'stopped'
+      : c === 'disconnected' || c === 'no_power' ? 'disconnected' : '';
+  }
+  if (state('charging') === 'on') return 'charging';
+  const plugged = state('plugged');
+  if (plugged === 'off') return 'disconnected';
+  if (plugged !== 'on') return '';
+  return level !== undefined && level >= (limit ?? 100) - 1 ? 'complete' : 'stopped';
+}
+/** What the overview needs: whether the car is charging and its battery level. */
+export function carGlance(hass: Hass, config?: TeslaConfig) {
+  const ids = carIds(config), make = carMake(config);
+  const state = (key: CarKey) => { const id = ids[key]; return id ? hass.states[id]?.state : undefined; };
+  const level = Number.parseFloat(state('level') ?? '');
+  const lvl = Number.isFinite(level) ? level : undefined;
+  const limit = make === 'stellantis' ? (state('limit_on') === 'on' ? STELLANTIS_LIMIT : undefined) : Number.parseFloat(state('limit') ?? '') || undefined;
+  return { charging: chargeState(make, state, lvl, limit) === 'charging', level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
 }
 
 type Action = { id: string; label: string; glyph: string; run: () => Promise<unknown>; active?: boolean; confirm?: string };
@@ -32,7 +107,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   attributeChangedCallback() { this.applyAppearance(); }
 
   setConfig(config: TeslaConfig) {
-    if (!config.prefix) throw new Error('Set the Tesla entity prefix, e.g. my_model_3.');
+    if (!hasCar(config)) throw new Error('Set the Tesla entity prefix, e.g. my_model_3 (or the car\'s entities).');
     this.config = { ...config };
     this.build();
     this.update();
@@ -48,13 +123,16 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     return { prefix: id.slice('sensor.'.length, -'_battery_range'.length), name: 'Model 3' };
   }
 
-  private eid(domain: string, suffix: string) { return `${domain}.${this.config.prefix}_${suffix}`; }
+  private ids: Partial<Record<CarKey, string>> = {};
+  private get make() { return carMake(this.config); }
+  private eid(key: CarKey) { return this.ids[key] ?? ''; }
   /**
    * Live state. While the car sleeps and Home Assistant only knows "unknown", the last
    * real value from history instead. Anything served from history marks the card as stale.
    */
-  private e(domain: string, suffix: string): Entity | undefined {
-    const id = this.eid(domain, suffix);
+  private e(key: CarKey): Entity | undefined {
+    const id = this.ids[key];
+    if (!id) return undefined;
     const live = this.data?.states[id];
     if (live && known(live.state)) return live;
     const last = this.lastKnown[id];
@@ -70,8 +148,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   private async loadHistory() {
     if (this.historyAsked || !this.data?.callWS) return;
     this.historyAsked = true;
-    const ids = [['sensor', 'battery_level'], ['sensor', 'battery_range'], ['number', 'charge_limit'], ['lock', 'lock'],
-      ['sensor', 'charging'], ['switch', 'sentry_mode'], ['device_tracker', 'location']].map(([d, x]) => this.eid(d, x));
+    const ids = (['level', 'range', 'limit', 'limit_on', 'lock', 'doors', 'charging', 'plugged', 'sentry', 'location'] as CarKey[])
+      .map((key) => this.ids[key]).filter((id): id is string => !!id);
     try {
       const res = await this.data.callWS({
         type: 'history/history_during_period', start_time: new Date(Date.now() - 21 * 864e5).toISOString(),
@@ -90,8 +168,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       this.update();
     } catch { /* history is a nicety; the card still says the car isn't reporting */ }
   }
-  private num(domain: string, suffix: string) {
-    const v = Number.parseFloat(this.e(domain, suffix)?.state ?? '');
+  private num(key: CarKey) {
+    const v = Number.parseFloat(this.e(key)?.state ?? '');
     return Number.isFinite(v) ? v : undefined;
   }
 
@@ -104,7 +182,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private build() {
-    if (this.nodes.card || !this.config.prefix) return;
+    this.ids = carIds(this.config);
+    if (this.nodes.card || !hasCar(this.config)) return;
     const style = el('style');
     style.textContent = css + glass;
     const card = el('article', 'tesla light');
@@ -173,41 +252,61 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
 
   private actions(): Action[] {
-    const lockState = this.e('lock', 'lock')?.state;
-    const locked = lockState === 'locked';
-    const lockKnown = known(lockState);
-    const climateState = this.e('climate', 'climate')?.state;
-    const climateOn = known(climateState) && climateState !== 'off';
-    const sentry = this.e('switch', 'sentry_mode')?.state === 'on';
-    const portOpen = this.e('cover', 'charge_port_door')?.state === 'open';
     const svc = (domain: string, service: string, entity: string, data: Record<string, unknown> = {}) =>
       () => this.data!.callService(domain, service, { entity_id: entity, ...data });
+    const press = (key: CarKey) => svc('button', 'press', this.eid(key));
+    if (this.make === 'stellantis') {
+      // Every action is a button; the car answers in its own time.
+      const doors = this.e('doors')?.state;
+      const locked = doors === 'off';
+      const precond = this.e('precond')?.state === 'on';
+      const charging = this.e('charging')?.state === 'on';
+      const limitOn = this.e('limit_on')?.state === 'on';
+      const list: (Action & { needs: CarKey })[] = [
+        {
+          id: 'lock', needs: locked ? 'unlock_btn' : 'lock_btn', label: !known(doors) ? 'Lock' : locked ? 'Locked' : 'Unlocked',
+          glyph: !known(doors) ? 'mdi:lock-question' : locked ? 'mdi:lock' : 'mdi:lock-open-variant', active: locked,
+          run: press(locked ? 'unlock_btn' : 'lock_btn'), confirm: locked ? 'Tap again to unlock' : undefined,
+        },
+        { id: 'climate', needs: precond ? 'precond_stop' : 'precond_start', label: precond ? 'Climate on' : 'Climate', glyph: 'mdi:fan', active: precond, run: press(precond ? 'precond_stop' : 'precond_start') },
+        { id: 'charge', needs: charging ? 'charge_stop' : 'charge_start', label: charging ? 'Charging' : 'Charge', glyph: 'mdi:ev-station', active: charging, run: press(charging ? 'charge_stop' : 'charge_start'), confirm: charging ? 'Tap again to stop charging' : undefined },
+        { id: 'limit', needs: limitOn ? 'limit_off_btn' : 'limit_on_btn', label: `Limit ${STELLANTIS_LIMIT}%`, glyph: 'mdi:battery-charging-80', active: limitOn, run: press(limitOn ? 'limit_off_btn' : 'limit_on_btn') },
+      ];
+      return list.filter((a) => this.ids[a.needs]);
+    }
+    const lockState = this.e('lock')?.state;
+    const locked = lockState === 'locked';
+    const lockKnown = known(lockState);
+    const climateState = this.e('climate')?.state;
+    const climateOn = known(climateState) && climateState !== 'off';
+    const sentry = this.e('sentry')?.state === 'on';
+    const portOpen = this.e('port')?.state === 'open';
     return [
       {
         // Toggles name their state; the tap does the opposite.
         id: 'lock', label: !lockKnown ? 'Lock' : locked ? 'Locked' : 'Unlocked', glyph: !lockKnown ? 'mdi:lock-question' : locked ? 'mdi:lock' : 'mdi:lock-open-variant', active: locked,
-        run: svc('lock', locked ? 'unlock' : 'lock', this.eid('lock', 'lock')), confirm: locked ? 'Tap again to unlock' : undefined,
+        run: svc('lock', locked ? 'unlock' : 'lock', this.eid('lock')), confirm: locked ? 'Tap again to unlock' : undefined,
       },
       {
         id: 'climate', label: climateOn ? 'Climate on' : 'Climate', glyph: 'mdi:fan', active: climateOn,
-        run: svc('climate', climateOn ? 'turn_off' : 'turn_on', this.eid('climate', 'climate')),
+        run: svc('climate', climateOn ? 'turn_off' : 'turn_on', this.eid('climate')),
       },
       {
         id: 'sentry', label: 'Sentry', glyph: 'mdi:shield-car', active: sentry,
-        run: svc('switch', sentry ? 'turn_off' : 'turn_on', this.eid('switch', 'sentry_mode')),
+        run: svc('switch', sentry ? 'turn_off' : 'turn_on', this.eid('sentry')),
       },
       {
         id: 'port', label: portOpen ? 'Port open' : 'Charge port', glyph: 'mdi:ev-plug-type2', active: portOpen,
-        run: svc('cover', portOpen ? 'close_cover' : 'open_cover', this.eid('cover', 'charge_port_door')),
+        run: svc('cover', portOpen ? 'close_cover' : 'open_cover', this.eid('port')),
       },
       {
         id: 'frunk', label: 'Frunk', glyph: 'mdi:car-select',
-        run: svc('cover', 'open_cover', this.eid('cover', 'frunk')), confirm: 'Tap again to open the frunk',
+        run: svc('cover', 'open_cover', this.eid('frunk')), confirm: 'Tap again to open the frunk',
       },
       // While the car sleeps, the last slot wakes it (so the card can refresh); awake, it flashes the lights.
-      this.data?.states[this.eid('binary_sensor', 'status')]?.state === 'on'
-        ? { id: 'utility', label: 'Flash', glyph: 'mdi:car-light-high', run: svc('button', 'press', this.eid('button', 'flash_lights')) }
-        : { id: 'utility', label: 'Wake', glyph: 'mdi:power-sleep', run: svc('button', 'press', this.eid('button', 'wake')) },
+      this.data?.states[this.eid('status')]?.state === 'on'
+        ? { id: 'utility', label: 'Flash', glyph: 'mdi:car-light-high', run: press('flash') }
+        : { id: 'utility', label: 'Wake', glyph: 'mdi:power-sleep', run: press('wake') },
     ];
   }
 
@@ -245,6 +344,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   private renderActions() {
     const list = this.actions();
     const host = this.nodes.actions;
+    host.dataset.count = String(list.length);
     for (const action of list) {
       let b = this.actionButtons[action.id];
       if (!b) {
@@ -273,25 +373,29 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   private update() {
     if (!this.nodes.card || !this.data) return;
     const n = this.nodes;
-    if (!known(this.data.states[this.eid('sensor', 'battery_level')]?.state)) void this.loadHistory();
+    const stellantis = this.make === 'stellantis';
+    if (!known(this.data.states[this.eid('level')]?.state)) void this.loadHistory();
     this.staleSince = Infinity;
-    const level = this.num('sensor', 'battery_level');
-    const limit = this.num('number', 'charge_limit');
-    const rangeEntity = this.e('sensor', 'battery_range');
-    const range = this.num('sensor', 'battery_range');
+    const level = this.num('level');
+    const limit = stellantis ? (this.e('limit_on')?.state === 'on' ? STELLANTIS_LIMIT : undefined) : this.num('limit');
+    const rangeEntity = this.e('range');
+    const range = this.num('range');
     const unit = rangeEntity?.attributes.unit_of_measurement || 'km';
-    const charging = (this.e('sensor', 'charging')?.state ?? '').toLowerCase();
-    const isCharging = charging === 'charging' || charging === 'starting';
-    const statusState = this.e('binary_sensor', 'status')?.state;
-    const awake = statusState === 'on';
-    const lockState = this.e('lock', 'lock')?.state;
-    const locked = lockState === 'locked';
-    const sentry = this.e('switch', 'sentry_mode')?.state === 'on';
-    const where = this.e('device_tracker', 'location')?.state;
+    const charge = chargeState(this.make, (key) => this.e(key)?.state, level, limit);
+    const isCharging = charge === 'charging';
+    const statusState = this.e('status')?.state;
+    const awake = stellantis ? true : statusState === 'on';
+    const lockState = stellantis ? this.e('doors')?.state : this.e('lock')?.state;
+    const locked = stellantis ? lockState === 'off' : lockState === 'locked';
+    const sentry = this.e('sentry')?.state === 'on';
+    const tracker = this.e('location');
+    const where = tracker?.state;
 
-    setText(n.name, this.config.name || 'Tesla');
+    setText(n.name, this.config.name || (stellantis ? 'Car' : 'Tesla'));
     // Asleep cars report "unknown" until they wake: say so rather than guessing.
-    const bits = [awake ? 'Awake' : statusState === 'off' || this.staleSince < Infinity ? 'Asleep' : 'Not reporting'];
+    const bits = stellantis
+      ? [this.e('moving')?.state === 'on' ? 'Driving' : this.e('engine')?.state === 'on' ? 'Engine on' : known(this.e('moving')?.state) ? 'Parked' : 'Not reporting']
+      : [awake ? 'Awake' : statusState === 'off' || this.staleSince < Infinity ? 'Asleep' : 'Not reporting'];
     bits.push(!known(lockState) ? 'Lock state unknown' : locked ? 'Locked' : 'Unlocked');
     if (sentry) bits.push('Sentry on');
     if (this.staleSince < Infinity) {
@@ -303,6 +407,11 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     n.card.classList.toggle('stale', this.staleSince < Infinity);
     setText(n.where, where === 'home' ? 'Home' : where === 'not_home' ? 'Away' : where ? where.replace(/_/g, ' ') : '');
     n.where.hidden = !where || where === 'unknown' || where === 'unavailable';
+
+    // Stellantis serves a picture of the actual car on its tracker; Tesla uses the bundled photo.
+    const picture = stellantis ? tracker?.attributes.entity_picture : undefined;
+    const img = n.car.querySelector('img');
+    if (img) bindPhoto(img, typeof picture === 'string' && picture ? picture : photoUrl('car.webp'), n.carFallback);
 
     n.car.classList.toggle('charging', isCharging);
     n.car.classList.toggle('asleep', !awake);
@@ -320,10 +429,10 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     n.bar.setAttribute('aria-valuenow', String(Math.round(level ?? 0)));
     n.bar.setAttribute('aria-valuetext', level !== undefined ? `${Math.round(level)}%${limit !== undefined ? `, limit ${Math.round(limit)}%` : ''}` : 'Unknown');
 
-    setText(n.charge, this.chargeLine(charging, limit));
+    setText(n.charge, this.chargeLine(charge, limit));
 
-    const cabin = this.num('sensor', 'inside_temperature');
-    const outside = this.num('sensor', 'outside_temperature');
+    const cabin = this.num('cabin');
+    const outside = this.num('outside');
     setText(n.cabin, cabin !== undefined ? `Cabin ${Math.round(cabin)}°` : '');
     setText(n.outside, outside !== undefined ? `Outside ${Math.round(outside)}°` : '');
     n.cabin.hidden = cabin === undefined;
@@ -332,19 +441,22 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     this.renderActions();
   }
 
-  private chargeLine(charging: string, limit?: number) {
+  private chargeLine(charge: ChargeState, limit?: number) {
     const limitText = limit !== undefined ? ` · limit ${Math.round(limit)}%` : '';
-    if (charging === 'charging' || charging === 'starting') {
-      const power = this.num('sensor', 'charger_power');
-      const full = this.e('sensor', 'time_to_full_charge')?.state;
+    if (charge === 'charging') {
+      // Tesla reports kW; Stellantis a rate in its own unit (often km/h of range added).
+      const rate = this.e('power');
+      const value = Number.parseFloat(rate?.state ?? '');
+      const power = Number.isFinite(value) && value > 0 ? `${value} ${rate?.attributes.unit_of_measurement || 'kW'}` : '';
+      const full = this.e('full')?.state;
       const fullAt = full && !Number.isNaN(Date.parse(full))
         ? new Date(full).toLocaleTimeString(this.data?.locale?.language || undefined, { hour: '2-digit', minute: '2-digit' })
-        : '';
-      return ['Charging', power ? `${power} kW` : '', fullAt ? `full at ${fullAt}` : ''].filter(Boolean).join(' · ');
+        : full && /^\d{1,2}:\d{2}/.test(full) ? full.slice(0, 5) : '';
+      return ['Charging', power, fullAt ? `full at ${fullAt}` : ''].filter(Boolean).join(' · ');
     }
-    if (charging === 'complete') return `Charged${limitText}`;
-    if (charging === 'stopped') return `Plugged in, not charging${limitText}`;
-    if (charging === 'disconnected' || charging === 'no_power') return `Not plugged in${limitText}`;
+    if (charge === 'complete') return `Charged${limitText}`;
+    if (charge === 'stopped') return `Plugged in, not charging${limitText}`;
+    if (charge === 'disconnected') return `Not plugged in${limitText}`;
     return limitText ? `Charge limit ${Math.round(limit!)}%` : '';
   }
 }

@@ -63,7 +63,7 @@ Flatwhite is the opposite trade:
 
 **Appliances**
 - **Dishwasher** (Home Connect): progress ring, finish time, programs, options and salt / rinse aid refill warnings when the corresponding Home Connect event sensors are available.
-- **Tesla** (Tesla Fleet): battery arc, range, lock, climate, sentry, frunk. While the car sleeps it shows the last known values instead of "unknown".
+- **Car**: Tesla (Tesla Fleet): battery arc, range, lock, climate, sentry, frunk; while the car sleeps it shows the last known values instead of "unknown". Peugeot, Citroën, Opel, DS, Fiat (Stellantis Vehicles): battery, range, charging, lock / unlock, climate, start / stop charging and the 80 % limit, with the photo of your car.
 - **Robot vacuum** (Dreame / Mova): live map where you **tap rooms to clean just those**, plus suction, water and route.
 - **3D printer** (Bambu Lab): live camera while printing, progress and layers, temperatures and AMS filament colours.
 
@@ -143,7 +143,7 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | Listening and TV | Media players that have an area. One that reports itself as a TV gets the TV card. |
 | Weather | Your forecast (`weather.forecast_home`, or the first weather entity). |
 | Coffee | The La Marzocco integration's main switch. |
-| Car | Tesla Fleet, Teslemetry or Tessie (any `sensor.…_battery_range`). |
+| Car | Tesla Fleet, Teslemetry or Tessie (any `sensor.…_battery_range`), or Stellantis Vehicles (matched by translation key, so any language). |
 | Robot vacuum | Your vacuum. |
 | 3D printer | Bambu Lab (`sensor.…_print_status`). |
 | Dishwasher | Home Connect, when the appliance is a dishwasher. |

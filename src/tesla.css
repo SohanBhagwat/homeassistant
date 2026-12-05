@@ -81,6 +81,7 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .divider { border: 0; height: 1px; margin: 2px 0; background: var(--rim-low); }
 
 .actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.actions[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .action { -webkit-appearance: none; appearance: none; display: grid; justify-items: center; gap: 6px; border: 0; background: none; padding: 0; color: var(--fg); }
 .action .ring {
   width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%;
