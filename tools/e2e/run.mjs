@@ -48,12 +48,13 @@ async function functional(name, options) {
   await page.goto(`${server.url}/?extra=1&device=car2&churn=20${bundleQuery}`);
   await page.waitForFunction(() => window.harness?.ready);
   const home = page.locator('flatwhite-home-card');
-  const car = home.locator('flatwhite-tesla-card');
+  const fleet = home.locator('flatwhite-tesla-card').first();
+  const car = home.locator('flatwhite-tesla-card[role="tabpanel"]:visible');
   const camera = home.locator('flatwhite-camera-card');
   await text(car.locator('h2'), 'Family car');
   await text(car.locator('.level'), '72');
   assert.equal(await car.locator('.car img').getAttribute('data-photo'), '/local/stellantis_vehicles/vr4.png');
-  await screenshot(car, `${name}-car`);
+  await screenshot(fleet, `${name}-car`);
   await screenshot(home.locator('.lights-section'), `${name}-lights`);
   const headings = await home.locator('.light-group h3').allTextContents();
   assert.deepEqual(headings, ['Living room', 'Kitchen', 'Garage']);
@@ -61,10 +62,43 @@ async function functional(name, options) {
   assert.equal(await home.locator('[data-entity="light.garden_floodlight_timed"]').count(), 0);
   assert.equal(await home.locator('.speaker[data-entity="media_player.garden_speaker"]').count(), 0);
 
+  const tabs = fleet.getByRole('tab');
+  assert.equal(await tabs.count(), 2);
+  await fleet.getByRole('tab', {name:'e-208',exact:true}).click();
+  await text(car.locator('h2'), 'e-208');
+  await text(car.locator('.level'), '15');
+  assert.equal(await car.locator('.car img').getAttribute('data-photo'), '/local/stellantis_vehicles/vr3.png');
+  await fleet.getByRole('tab', {name:'Family car',exact:true}).click();
+  await text(car.locator('h2'), 'Family car');
+  if (name === 'pixel7') {
+    const cdp = await context.newCDPSession(page);
+    async function swipe(dx, dy) {
+      const box = await car.locator('.car').boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x,y}]});
+      await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:x+dx/2,y:y+dy/2}]});
+      await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:x+dx,y:y+dy}]});
+      await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+    }
+    await swipe(90, 0);
+    await text(car.locator('h2'), 'e-208');
+    await swipe(-90, 0);
+    await text(car.locator('h2'), 'Family car');
+  }
+  await fleet.getByRole('tab', {name:'Family car',exact:true}).focus();
+  await page.keyboard.press('ArrowLeft');
+  await text(car.locator('h2'), 'e-208');
+  await page.keyboard.press('ArrowRight');
+  await text(car.locator('h2'), 'Family car');
+
   // Real browser clicks traverse both shadow roots; the service recorder is our HA boundary.
   const actions = car.locator('.action');
   await actions.nth(1).click();
   await text(actions.nth(1), 'Sending');
+  await fleet.getByRole('tab', {name:'e-208',exact:true}).click();
+  assert.equal(await car.locator('.action.busy').count(), 0);
+  await text(car.locator('.level'), '15');
+  await fleet.getByRole('tab', {name:'Family car',exact:true}).click();
   await text(actions.nth(1), 'Climate on');
   assert.deepEqual(await callLog(page), [{ domain: 'button', service: 'press', data: { entity_id: 'button.vr4_klima_start' } }]);
   await clear(page);
@@ -141,7 +175,7 @@ async function functional(name, options) {
   assert(overflow.width <= overflow.viewport + 1, `Horizontal overflow: ${JSON.stringify(overflow)}`);
   await page.screenshot({ path: `${output}/${name}-overview.png`, fullPage: true, animations: 'disabled' });
   assert.deepEqual(errors, [], 'Browser errors');
-  report.scenarios.push({ name, result: 'passed', checks: ['selected-car rendering/photo/services', 'delayed command acknowledgement', 'unlock confirmation', 'charge/limit actions', 'room placement', 'selection changes/missing device/discovery disabled', 'hidden-room light grouping/service isolation', 'camera snapshot/visibility/privacy/offline', 'pan/tilt/presets', 'detection sensitivity restoration', 'service error recovery', 'activity updates', 'no horizontal overflow', 'no browser errors'] });
+  report.scenarios.push({ name, result: 'passed', checks: ['selected-car rendering/photo/services', 'car tabs/keyboard/phone swipe', 'pending command isolation across cars', 'delayed command acknowledgement', 'unlock confirmation', 'charge/limit actions', 'room placement', 'selection changes/missing device/discovery disabled', 'hidden-room light grouping/service isolation', 'camera snapshot/visibility/privacy/offline', 'pan/tilt/presets', 'detection sensitivity restoration', 'service error recovery', 'activity updates', 'no horizontal overflow', 'no browser errors'] });
   await context.close();
 }
 

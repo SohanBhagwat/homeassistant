@@ -1,5 +1,5 @@
 import type {Hass} from './types';
-import {STELLANTIS,type CarKey} from './tesla';
+import {STELLANTIS,type CarKey,type TeslaConfig} from './tesla';
 
 /**
  * Zero-config: whatever the card's YAML leaves out is filled in from Home Assistant itself.
@@ -15,7 +15,7 @@ type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energ
 export interface CarSelection {device:string;}
 export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
-  tesla?:{prefix?:string;name?:string;make?:'stellantis';entities?:Partial<Record<CarKey,string>>};vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
+  tesla?:TeslaConfig;vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
   network?:{ping?:string;speedtest?:string;dns?:string;devices?:{prefix:string;name?:string;icon?:string}[]};
   energy?:{statistic:string;cost?:string;power?:string};
   camera?:{entity:string;prefix?:string;name?:string;events?:string[]};
@@ -89,17 +89,20 @@ function run(hass:Hass,exclude:Set<string>,car?:CarSelection):Discovered{
   // Appliances, each found by the entities its integration creates.
   const coffee=ids.filter(id=>id.startsWith('switch.')&&platform(id)==='lamarzocco'&&visible(id)).sort((a,b)=>a.length-b.length)[0]||ids.find(id=>id.startsWith('switch.')&&/lmlm|coffee_machine|linea|micra/.test(id));
   if(coffee){out.coffee={entity:coffee};place('coffee',coffee);}
-  const carMatches=(id:string)=>!car||reg[id]?.device_id===car.device;
-  const tesla=find('sensor','_battery_range',['tesla_fleet','teslemetry','tessie','tesla_custom'],carMatches);
-  if(tesla){const d=device(tesla);out.tesla={prefix:prefixOf(tesla,'sensor','_battery_range')!,name:d?.name_by_user||d?.name||d?.model||undefined};place('tesla',tesla);}
-  else{
-    // Stellantis names entities in the user's language, so they are matched by translation_key, one car (device) at a time.
-    const byKey=new Map<string,string>(Object.entries(STELLANTIS).map(([key,[domain,tk]])=>[`${domain}:${tk}`,key]));
-    const cars=new Map<string,Partial<Record<CarKey,string>>>();
-    for(const id of ids){const r=reg[id];if(!carMatches(id)||r?.platform!=='stellantis_vehicles'||!r.translation_key)continue;const key=byKey.get(`${id.split('.')[0]}:${r.translation_key}`);if(!key)continue;const car=r.device_id||'';if(!cars.has(car))cars.set(car,{});cars.get(car)![key as CarKey]??=id;}
-    const [deviceId,entities]=[...cars].find(([,e])=>e.level||e.range)||[];
-    if(entities){const d=deviceId?devices[deviceId]:undefined;out.tesla={make:'stellantis',entities,name:d?.name_by_user||d?.name||d?.model||undefined};place('tesla',entities.level||entities.range);}
-  }
+  // Integrations often name devices after the VIN. Keep explicit user names, otherwise prefer a readable model.
+  const carName=(d:any):string|undefined=>{const user=d?.name_by_user?.trim();if(user)return user;const name=d?.name?.trim();const vin=(v:string)=>/^[A-HJ-NPR-Z0-9]{17}$/i.test(v);if(name&&!vin(name))return name;const model=d?.model?.trim();return model&&!vin(model)?model:undefined;};
+  // Every car keeps its own entity mapping. car.device chooses the initially shown car.
+  const vehicles:TeslaConfig[]=[];
+  const teslaPlatforms=['tesla_fleet','teslemetry','tessie','tesla_custom'];
+  const teslas=ids.filter(id=>prefixOf(id,'sensor','_battery_range')!==undefined).sort((a,b)=>Number(teslaPlatforms.includes(platform(b)||''))-Number(teslaPlatforms.includes(platform(a)||'')));
+  for(const id of teslas){const d=device(id),deviceId=reg[id]?.device_id;if(deviceId&&vehicles.some(v=>v.device===deviceId))continue;vehicles.push({prefix:prefixOf(id,'sensor','_battery_range')!,device:deviceId,name:carName(d)});}
+  // Stellantis names entities in the user's language: match translation_key within each device.
+  const byKey=new Map<string,string>(Object.entries(STELLANTIS).map(([key,[domain,tk]])=>[`${domain}:${tk}`,key]));
+  const cars=new Map<string,Partial<Record<CarKey,string>>>();
+  for(const id of ids){const r=reg[id];if(r?.platform!=='stellantis_vehicles'||!r.translation_key)continue;const key=byKey.get(`${id.split('.')[0]}:${r.translation_key}`);if(!key)continue;const deviceId=r.device_id||'';if(!cars.has(deviceId))cars.set(deviceId,{});cars.get(deviceId)![key as CarKey]??=id;}
+  for(const [deviceId,entities] of cars){if(!entities.level&&!entities.range)continue;const d=devices[deviceId];vehicles.push({make:'stellantis',device:deviceId||undefined,entities,name:carName(d)});}
+  const selected=car?vehicles.find(v=>v.device===car.device):vehicles[0];
+  if(selected){out.tesla={...selected,...(vehicles.length>1?{vehicles}:{})};const id=selected.entities?.level||selected.entities?.range||(selected.prefix?`sensor.${selected.prefix}_battery_range`:undefined);place('tesla',id);}
   if(vacuum){out.vacuum=vacuum;place('vacuum',vacuum);}
   if(printer){const d=device(printer);out.printer={prefix:prefixOf(printer,'sensor','_print_status')!,name:d?.name_by_user||undefined};place('printer',printer);}
   const isDish=(id:string)=>{const d=device(id);return /dish|geschirr|vaisselle|stoviglie|vaatwas|lavavajillas/i.test([id,friendly(id),d?.name,d?.name_by_user,d?.model].join(' '));};

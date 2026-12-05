@@ -27,6 +27,7 @@ ha-icon { --mdc-icon-size: 20px; }
   background: var(--panel);
   backdrop-filter: blur(24px);
   border: 1px solid var(--border);
+  padding-top: calc(22px + var(--car-selector-space, 0px));
   border-radius: 28px;
   min-width: 0;
 }
@@ -116,3 +117,13 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .car-fallback { display: grid; place-items: center; height: 150px; color: var(--muted); }
 .car-fallback ha-icon { --mdc-icon-size: 96px; opacity: .55; }
 .car-fallback[hidden], .car img[hidden] { display: none; }
+
+:host([hidden]), [hidden] { display: none !important; }
+.fleet { position: relative; height: 100%; min-width: 0; }
+.car-panels { height: 100%; }
+.car-tabs { position: absolute; z-index: 3; top: 20px; left: 22px; right: 22px; display: flex; gap: 4px; padding: 3px; overflow-x: auto; scrollbar-width: thin; border-radius: 20px; background: rgba(128,128,128,.12); }
+.car-tab { flex: 1 0 auto; max-width: 100%; min-height: 36px; border: 0; border-radius: 18px; padding: 7px 12px; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.car-tab[aria-selected="true"] { background: rgba(255,255,255,.9); color: #14171c; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+:host([appearance="dark"]) .car-tabs { color: #f5f5f7; }
+:host([appearance="dark"]) .car-tab[aria-selected="true"] { background: rgba(255,255,255,.16); color: #f5f5f7; }
+.car-tab:focus-visible { outline: 3px solid #0a84ff; outline-offset: -3px; }
