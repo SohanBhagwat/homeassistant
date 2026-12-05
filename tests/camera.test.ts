@@ -51,6 +51,28 @@ describe('Camera discovery', () => {
   });
 });
 
+describe('Camera discovery leaves out cameras other cards show', () => {
+  test('a robot vacuum\'s map and a 3D printer\'s camera are not "the camera"', () => {
+    const states: Record<string, any> = {
+      'vacuum.mova': ent('vacuum.mova', 'docked'), 'camera.mova_map': ent('camera.mova_map', 'idle'),
+      'sensor.p1s_print_status': ent('sensor.p1s_print_status', 'finish'), 'camera.p1s_camera': ent('camera.p1s_camera', 'idle'),
+    };
+    const reg = (id: string, device_id: string, platform: string) => ({ entity_id: id, device_id, platform });
+    const hass: any = {
+      states, devices: { vac: { id: 'vac' }, prn: { id: 'prn' } }, areas: {}, floors: {},
+      entities: { 'vacuum.mova': reg('vacuum.mova', 'vac', 'dreame_vacuum'), 'camera.mova_map': reg('camera.mova_map', 'vac', 'dreame_vacuum'), 'sensor.p1s_print_status': reg('sensor.p1s_print_status', 'prn', 'bambu_lab'), 'camera.p1s_camera': reg('camera.p1s_camera', 'prn', 'bambu_lab') },
+    };
+    expect(discover(hass).camera).toBeUndefined();
+    // The printer's chamber light, in a room, is still a light.
+    states['light.p1s_chamber'] = ent('light.p1s_chamber', 'off'); hass.entities['light.p1s_chamber'] = { ...reg('light.p1s_chamber', 'prn', 'bambu_lab'), area_id: 'studio' };
+    hass.areas = { studio: { area_id: 'studio', name: 'Studio' } }; hass.entities = { ...hass.entities };
+    expect(discover(hass).lights?.map(l => l.entity)).toEqual(['light.p1s_chamber']);
+    states['camera.porch'] = ent('camera.porch', 'idle'); hass.entities['camera.porch'] = reg('camera.porch', 'porch', 'onvif');
+    hass.entities = { ...hass.entities };
+    expect(discover(hass).camera?.entity).toBe('camera.porch');
+  });
+});
+
 describe('Camera helpers', () => {
   test('detection as one choice', () => {
     expect(detectState('high', 'off')).toBe('people');
@@ -63,9 +85,16 @@ describe('Camera helpers', () => {
     expect(onOption(ent('select.x', 'off', detectOpts) as any)).toBe('normal');
     expect(onOption(ent('select.x', 'off', { options: ['on', 'off'] }) as any)).toBe('on');
   });
+  test('turning a detection back on restores the sensitivity it had before it was turned off', () => {
+    expect(onOption(ent('select.x', 'off', detectOpts) as any, 'high')).toBe('high');
+    expect(onOption(ent('select.x', 'low', detectOpts) as any, 'high')).toBe('low');
+    expect(onOption(ent('select.x', 'off', detectOpts) as any, 'bogus')).toBe('normal');
+  });
   test('what is happening, in words', () => {
     const { hass } = tapoHass({ 'binary_sensor.garden_person_detection': 'on', 'binary_sensor.garden_motion': 'on' });
-    expect(cameraEvents(hass, discover(hass).camera)).toBe('Person and motion');
+    expect(cameraEvents(hass, discover(hass).camera)).toBe('Person');
+    const motionOnly = tapoHass({ 'binary_sensor.garden_motion': 'on' }).hass;
+    expect(cameraEvents(motionOnly, discover(motionOnly).camera)).toBe('Motion');
     expect(cameraEvents(tapoHass().hass, discover(tapoHass().hass).camera)).toBe('');
   });
 });
@@ -133,6 +162,26 @@ describe('Camera card', () => {
       ['select', 'select_option', { entity_id: 'select.garden_person_detection', option: 'off' }],
       ['select', 'select_option', { entity_id: 'select.garden_motion_detection', option: 'off' }],
     ]);
+  });
+
+  test('detect: after off, people turns motion back on too, with the sensitivities from before', async () => {
+    localStorage.clear();
+    const first = setup({ 'select.garden_motion_detection': 'low' });
+    [...first.root.querySelectorAll<HTMLElement>('.segment')].find(b => b.textContent === 'Off')!.click();
+    await new Promise(r => setTimeout(r, 0));
+    document.body.replaceChildren();
+    const { root, calls } = setup({ 'select.garden_motion_detection': 'off', 'select.garden_person_detection': 'off' });
+    [...root.querySelectorAll<HTMLElement>('.segment')].find(b => b.textContent === 'People')!.click();
+    await new Promise(r => setTimeout(r, 0));
+    expect(calls).toEqual([
+      ['select', 'select_option', { entity_id: 'select.garden_person_detection', option: 'high' }],
+      ['select', 'select_option', { entity_id: 'select.garden_motion_detection', option: 'low' }],
+    ]);
+  });
+
+  test('an offline camera\'s privacy button is disabled', () => {
+    const { root } = setup({ 'camera.garden_hd_stream': 'unavailable' });
+    expect((q(root, '.privacy') as HTMLButtonElement).disabled).toBe(true);
   });
 
   test('any other camera: just the live view', () => {

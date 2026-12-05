@@ -94,6 +94,13 @@ select {
   .side { flex: none; }
   .pad { align-self: center; }
 }
+/* Phone width: the pad and "Go to" share a row, and Detect gets the full width below so its labels fit. */
+@container (max-width: 560px) {
+  .controls { flex-wrap: wrap; row-gap: 14px; }
+  .side { display: contents; }
+  .field { flex: 1; min-width: 0; align-self: center; }
+  .detect { flex: 1 1 100%; }
+}
 @container (max-width: 360px) {
   .camera { padding: 16px; gap: 12px; }
   .pad { width: 112px; height: 112px; }

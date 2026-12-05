@@ -111,6 +111,8 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .tesla.stale .gauge, .tesla.stale .range { opacity: .6; }
 
 /* Without a car photo: a large glyph on the stage. */
+/* A photo with its own background (a Stellantis car's picture): a rounded frame, no cut-out shadow. */
+.car.photo img { border-radius: 18px; filter: none; box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .45); }
 .car-fallback { display: grid; place-items: center; height: 150px; color: var(--muted); }
 .car-fallback ha-icon { --mdc-icon-size: 96px; opacity: .55; }
 .car-fallback[hidden], .car img[hidden] { display: none; }
