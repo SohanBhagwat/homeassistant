@@ -54,6 +54,7 @@ if (params.get('extra') === '1') {
     ['light.garden_floodlight_timed', 'off'], ['media_player.garden_speaker', 'idle'],
   ];
   for (const [id, state, attrs] of cameraRows) add(id, state, attrs, { platform: 'tapo_control', device_id: 'cam' });
+  if(params.has('multiCamera')){devices.driveway={id:'driveway',name:'Driveway camera',area_id:'garage'};for(const [id,state,attrs] of cameraRows)add(id.replace('garden','driveway'),state,attrs,{platform:'tapo_control',device_id:'driveway'});}
 }
 const energyPrefs = { energy_sources: [
   {type:'grid',stat_energy_from:'sensor.grid_import',stat_energy_to:'sensor.grid_export',stat_rate:'sensor.grid_power'},
@@ -80,7 +81,7 @@ const hass = {
       if(rejectStats)throw new Error('Simulated statistics failure');
       const rates={'sensor.grid_import':.2,'sensor.grid_export':.1,'sensor.solar_energy':.6,'sensor.battery_out':.1,'sensor.battery_in':.2,'sensor.ev_energy':.1};
       const from=+new Date(request.start_time),to=+new Date(request.end_time),hour=request.period==='day'?86400000:3600000;
-      return Object.fromEntries(request.statistic_ids.map(id=>[id,Array.from({length:Math.max(0,Math.ceil((to-from)/hour))},(_,i)=>({start:from+i*hour,change:(rates[id]||0)*(hour/3600000)})).filter(p=>new Date(p.start).setHours(0,0,0,0)<new Date().setHours(0,0,0,0))]));
+      return Object.fromEntries(request.statistic_ids.map(id=>[id,Array.from({length:Math.max(0,Math.ceil((to-from)/hour))},(_,i)=>({start:from+i*hour,change:(rates[id]||0)*(hour/3600000)})).filter(p=>params.has('today') ? p.start<Date.now()-3600000 : new Date(p.start).setHours(0,0,0,0)<new Date().setHours(0,0,0,0))]));
     }
     return {};
   },

@@ -43,6 +43,14 @@ describe('Energy source discovery and live power', () => {
     expect(liveEnergy(hass, config())).toEqual({ grid: -200, solar: 1200, battery: -500, home: 500, charger: 11000, level: 64 });
     expect(energyActivity(hass, config()).map(a => a.key)).toEqual(['solar', 'battery', 'export', 'charger']);
   });
+  test('inverts raw battery signs without a template and retains unavailable readings', () => {
+    const {hass}=fixture(); const cfg={...config(),flow:{...config().flow,battery_invert:true}};
+    hass.states['sensor.pack'].state='500';
+    expect(liveEnergy(hass,cfg).battery).toBe(-500);
+    expect(liveEnergy(hass,cfg).home).toBe(500);
+    hass.states['sensor.pack'].state='unavailable';
+    expect(liveEnergy(hass,cfg).battery).toBeUndefined();
+  });
   test('missing or unavailable source sensors suppress derived home load', () => {
     const { hass } = fixture();
     expect(liveEnergy(hass, settings()).home).toBeUndefined();
@@ -76,6 +84,18 @@ describe('Energy accounting over matching periods', () => {
     const totals = energyTotals(settings().sources, series({ 'sensor.import': 5, 'sensor.export': 0, 'sensor.solar_energy': 0, 'sensor.discharge': 0, 'sensor.charge': 3 }), from, to);
     expect(totals.home).toBe(2); expect(totals.sufficiency).toBe(0);
   });
+  test('only leading solar gaps can be assumed zero, while ESB grid delays stay unavailable', () => {
+    const all=series({'sensor.import':1,'sensor.export':0,'sensor.solar_energy':2,'sensor.discharge':0,'sensor.charge':0});
+    for(const rows of Object.values(all))rows.push({...rows[0],start:from+3600000});
+    all['sensor.solar_energy'].shift();
+    const result=energyTotals(settings().sources,all,from,to);
+    expect(result.aligned).toBe(true);expect(result.assumedSolarZero).toBe(true);expect(result.home).toBe(4);
+    all['sensor.import'].shift();
+    expect(energyTotals(settings().sources,all,from,to).aligned).toBe(false);
+    all['sensor.import'].unshift({start:from,change:1});
+    all['sensor.solar_energy']=[{start:from,change:2}];
+    expect(energyTotals(settings().sources,all,from,to).aligned).toBe(false);
+  });
   test('zero is a real reading, missing/delayed readings are not zero', () => {
     const all = series({ 'sensor.import': 0, 'sensor.export': 0, 'sensor.solar_energy': 2, 'sensor.discharge': 0, 'sensor.charge': 0 });
     expect(energyTotals(settings().sources, all, from, to).home).toBe(2);
@@ -95,6 +115,8 @@ describe('Electricity source DOM', () => {
     expect(root.querySelector('.flow-home .flow-value')?.textContent).toBe('500 W');
     expect(root.querySelector('.flow-battery .flow-direction')?.textContent).toBe('Charging · 64%');
     expect(root.querySelector('.flow-line.battery')?.getAttribute('data-direction')).toBe('reverse');
+    expect(root.querySelector('.flow-line.charger')?.getAttribute('marker-end')).toBe('url(#energy-arrow)');
+    expect(root.querySelector('.flow-line.solarBattery')?.hasAttribute('hidden')).toBe(false);
     expect(root.querySelector('.flow-totals')?.textContent).toContain('Home consumption6 kWh');
     const count = requests.length, node = root.querySelector('.flow-map');
     card.hass = { ...hass, states: { ...hass.states } }; await settle();
@@ -102,6 +124,15 @@ describe('Electricity source DOM', () => {
     (root.querySelector('[data-view="week"]') as HTMLElement).click(); await settle();
     expect(requests.length).toBeGreaterThan(count);
     expect(requests.some(r => r.statistic_ids.includes('sensor.solar_energy') && new Date(r.end_time).getTime() - new Date(r.start_time).getTime() > 5 * 86400000)).toBe(true);
+  });
+  test('solar wholly charging a battery does not animate into a zero-load home', async () => {
+    const {hass}=fixture();hass.states['sensor.grid_power'].state='0';hass.states['sensor.sun'].state='0.5';
+    const card=document.createElement('flatwhite-energy-card') as any;card.setConfig(config());document.body.append(card);card.hass=hass;await settle();
+    const root=card.shadowRoot as ShadowRoot;
+    expect(root.querySelector('.flow-home .flow-value')?.textContent).toBe('0 W');
+    expect(root.querySelector('.flow-line.solarBattery')?.classList.contains('running')).toBe(true);
+    expect(root.querySelector('.flow-line.solar')?.classList.contains('running')).toBe(false);
+    expect(root.querySelector('.flow-line.battery')?.classList.contains('running')).toBe(false);
   });
   test('statistics failure has a retry and does not hide live power', async () => {
     const f = fixture(); f.fail(true);

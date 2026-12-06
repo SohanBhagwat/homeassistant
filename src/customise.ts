@@ -55,7 +55,8 @@ export type Edit =
   | { kind: 'roomName'; id: string; name?: string }
   | { kind: 'roomIcon'; id: string; icon?: string }
   | { kind: 'hide'; list: 'rooms' | 'overview' | 'entities'; id: string; hidden: boolean }
-  | { kind: 'place'; card: ApplianceKey; room?: string };
+  | { kind: 'place'; card: ApplianceKey; room?: string }
+  | { kind: 'lightsGrouping'; grouping?: 'room' };
 
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -81,10 +82,11 @@ function toggle<T>(list: T[] | undefined, id: T, on: boolean): T[] {
   return on ? (l.includes(id) ? l : [...l, id]) : l.filter(x => x !== id);
 }
 
-// Returns a new card config with the edits applied. Touches only `customise` and `placement`; never mutates `card`.
+// Returns a new card config with the edits applied. Never mutates `card` or unrelated settings.
 export function applyEdits(card: Record<string, any>, edits: Edit[]): Record<string, any> {
   const c: CustomiseConfig = structuredClone(card.customise ?? {});
   const placement: Record<string, string> = { ...(card.placement ?? {}) };
+  const out: Record<string, any> = { ...card };
   for (const e of edits) {
     if (e.kind === 'roomOrder') c.rooms = { ...c.rooms, order: [...e.order] };
     else if (e.kind === 'overviewOrder') c.overview = { ...c.overview, order: [...e.order] };
@@ -94,10 +96,14 @@ export function applyEdits(card: Record<string, any>, edits: Edit[]): Record<str
       if (e.list === 'rooms') c.rooms = { ...c.rooms, hidden: toggle(c.rooms?.hidden, e.id, e.hidden) };
       else if (e.list === 'overview') c.overview = { ...c.overview, hidden: toggle(c.overview?.hidden, e.id as CardKey, e.hidden) };
       else c.hidden_entities = toggle(c.hidden_entities, e.id, e.hidden);
+    } else if (e.kind === 'lightsGrouping') {
+      if (e.grouping === 'room') out.lights_grouping = 'room';
+      else delete out.lights_grouping;
     } else if (e.room) placement[e.card] = e.room;
     else delete placement[e.card];
   }
-  const out: Record<string, any> = { ...card, customise: prune(c), placement: prune(placement) };
+  out.customise = prune(c);
+  out.placement = prune(placement);
   if (!Object.keys(out.customise).length) delete out.customise;
   if (!Object.keys(out.placement).length) delete out.placement;
   return out;
@@ -139,9 +145,11 @@ function yamlLines(v: any, indent: string): string[] {
     isObj(x) || Array.isArray(x) ? [`${indent}${k}:`, ...yamlLines(x, indent + '  ')] : [`${indent}${k}: ${yamlScalar(String(x))}`]);
 }
 
-// The `customise:` and `placement:` blocks as YAML text, for pasting into the card's YAML.
-export function customiseYaml(card: Record<string, any>): string {
+// The edited settings as YAML text, for pasting into the card's YAML.
+export function customiseYaml(card: Record<string, any>, edits: Edit[] = []): string {
   const lines: string[] = [];
+  if (card.lights_grouping !== undefined) lines.push(`lights_grouping: ${yamlScalar(String(card.lights_grouping))}`);
+  else if (edits.some(e => e.kind === 'lightsGrouping')) lines.push('lights_grouping: null');
   for (const key of ['customise', 'placement']) if (card[key] !== undefined) lines.push(`${key}:`, ...yamlLines(card[key], '  '));
   return lines.join('\n') + (lines.length ? '\n' : '');
 }

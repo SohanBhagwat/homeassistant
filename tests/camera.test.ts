@@ -5,6 +5,7 @@ GlobalRegistrator.register({ url: 'http://localhost/' });
 afterAll(() => GlobalRegistrator.unregister());
 afterEach(() => document.body.replaceChildren());
 
+const { normalizeCamera, discoverCameras } = await import('../src/camera-discovery');
 const { discover } = await import('../src/discover');
 const { FlatwhiteCameraCard, detectState, onOption, cameraEvents } = await import('../src/camera');
 customElements.define('fw-camera-test', FlatwhiteCameraCard);
@@ -195,5 +196,135 @@ describe('Camera card', () => {
     expect(q(root, '.privacy').hidden).toBe(true);
     expect(q(root, '.controls').hidden).toBe(true);
     expect(root.querySelector('.snapshot')).not.toBeNull();
+  });
+});
+
+
+function twoCameras() {
+  const { hass, calls } = tapoHass();
+  const second = tapoHass().hass;
+  for (const [id, state] of Object.entries<any>(second.states)) {
+    if (!id.includes('garden_') || id === 'light.garden_lamp') continue;
+    const next = id.replace('garden_', 'drive_');
+    hass.states[next] = { ...state, entity_id: next, attributes: { ...state.attributes, friendly_name: 'Drive HD Stream' } };
+    hass.entities[next] = { ...second.entities[id], entity_id: next, device_id: 'drive' };
+  }
+  hass.devices.drive = { id: 'drive', name: 'Drive camera' };
+  return { hass, calls };
+}
+
+describe('Camera shorthand and multiple cameras', () => {
+  test('prefix-only selects HD, with SD fallback when HD is absent', () => {
+    const { hass } = tapoHass();
+    expect(normalizeCamera(hass, { prefix: 'garden' }).entity).toBe('camera.garden_hd_stream');
+    delete hass.states['camera.garden_hd_stream'];
+    expect(normalizeCamera(hass, { prefix: 'garden' }).entity).toBe('camera.garden_sd_stream');
+  });
+  test('entity-only uses its device name, controls and event sensors', () => {
+    const { hass } = twoCameras();
+    const config = normalizeCamera(hass, { entity: 'camera.drive_hd_stream' });
+    expect(config.name).toBe('Drive camera');
+    expect(config.prefix).toBe('drive');
+    expect(config.events).toContain('binary_sensor.drive_person_detection');
+    expect(config.events).not.toContain('binary_sensor.garden_person_detection');
+    expect(normalizeCamera(hass, { entity: 'camera.drive_hd_stream', name: 'My drive' }).name).toBe('My drive');
+  });
+  test('discovery deduplicates HD/SD on each device and respects exclusions', () => {
+    const { hass } = twoCameras();
+    expect(discoverCameras(hass).map(c => c.entity)).toEqual(['camera.garden_hd_stream', 'camera.drive_hd_stream']);
+    expect(discoverCameras(hass, ['camera.drive_hd_stream', 'camera.drive_sd_stream'])).toHaveLength(1);
+  });
+  test('a standalone prefix-only card resolves after hass arrives', () => {
+    const { hass } = tapoHass();
+    const card = document.createElement('fw-camera-test') as any;
+    card.setConfig({ prefix: 'garden' }); document.body.append(card); card.visible = true; card.hass = hass;
+    expect(card.shadowRoot.querySelector('h2').textContent).toBe('Garden camera');
+    expect(card.shadowRoot.querySelector('.snapshot').src).toContain('camera.garden_hd_stream');
+  });
+  test('tabs isolate controls and immediately stop inactive streams, even with stale visible intersections', async () => {
+    const { hass, calls } = twoCameras();
+    const group = document.createElement('fw-camera-test') as any;
+    group.setConfig({ cameras: [{ entity: 'camera.garden_hd_stream' }, { entity: 'camera.drive_hd_stream' }] });
+    document.body.append(group); group.hass = hass;
+    const children = [...group.shadowRoot.querySelectorAll('fw-camera-test')] as any[];
+    children.forEach(c => { c.visible = true; c.hass = hass; });
+    expect(children[0].shadowRoot.querySelector('.snapshot')).not.toBeNull();
+    expect(children[1].shadowRoot.querySelector('.snapshot')).toBeNull();
+    const tabs = group.shadowRoot.querySelectorAll('[role=tab]');
+    expect(group.selectEntity('camera.missing')).toBe(false);
+    expect(group.selectEntity('camera.drive_hd_stream')).toBe(true);
+    expect(children[1].dataset.cameraEntity).toBe('camera.drive_hd_stream');
+    expect(children[0].shadowRoot.querySelector('.snapshot')).toBeNull();
+    expect(children[1].shadowRoot.querySelector('.snapshot')).not.toBeNull();
+    children[0].hass = hass;
+    expect(children[0].shadowRoot.querySelector('.snapshot')).toBeNull();
+    children[1].shadowRoot.querySelector('.move-left').click();
+    await new Promise(r => setTimeout(r, 0));
+    expect(calls).toEqual([['button', 'press', { entity_id: 'button.drive_move_left' }]]);
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true');
+    tabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(children[1].shadowRoot.querySelector('.snapshot')).toBeNull();
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+  });
+  test('a horizontal swipe changes camera, vertical scrolling and control gestures do not', () => {
+    const { hass } = twoCameras();
+    const group = document.createElement('fw-camera-test') as any;
+    group.setConfig({ cameras: discoverCameras(hass) }); document.body.append(group); group.hass = hass;
+    const panel = group.shadowRoot.querySelector('.camera-panels');
+    const gesture = (target: EventTarget, dx: number, dy: number) => {
+      const start = new Event('touchstart', { bubbles: true, composed: true }); Object.assign(start, { touches: [{clientX: 200, clientY: 100}] }); target.dispatchEvent(start);
+      const end = new Event('touchend', { bubbles: true, composed: true }); Object.assign(end, { touches: [], changedTouches: [{clientX: 200 + dx, clientY: 100 + dy}] }); target.dispatchEvent(end);
+    };
+    gesture(panel, -100, 0); expect(group.activeConfig.entity).toBe('camera.drive_hd_stream');
+    gesture(panel, 10, 100); expect(group.activeConfig.entity).toBe('camera.drive_hd_stream');
+    const child = group.shadowRoot.querySelectorAll('fw-camera-test')[1];
+    gesture(child.shadowRoot.querySelector('.move-left'), 100, 0); expect(group.activeConfig.entity).toBe('camera.drive_hd_stream');
+    gesture(panel, 100, 0); expect(group.activeConfig.entity).toBe('camera.garden_hd_stream');
+  });
+  test('grid displays both cameras but offscreen cameras stop streaming', () => {
+    const { hass } = twoCameras();
+    const group = document.createElement('fw-camera-test') as any;
+    group.setConfig({ cameras: discoverCameras(hass), layout: 'grid' }); document.body.append(group); group.hass = hass;
+    const children = [...group.shadowRoot.querySelectorAll('fw-camera-test')] as any[];
+    children.forEach(c => { c.visible = true; c.hass = hass; });
+    expect(children.every(c => !c.hidden && c.shadowRoot.querySelector('.snapshot'))).toBe(true);
+    children[1].visible = false; children[1].hass = hass;
+    expect(children[1].shadowRoot.querySelector('.snapshot')).toBeNull();
+    expect(children[0].shadowRoot.querySelector('.snapshot')).not.toBeNull();
+    group.remove();
+    expect(children[0].shadowRoot.querySelector('.snapshot')).toBeNull();
+  });
+});
+
+
+describe('Camera stream element ownership', () => {
+  test('the native HA stream is removed from the previous tab before another begins', () => {
+    let live = 0, maximumLive = 0;
+    if (!customElements.get('ha-camera-stream')) customElements.define('ha-camera-stream', class extends HTMLElement {
+      connectedCallback() { live++; maximumLive = Math.max(maximumLive, live); }
+      disconnectedCallback() { live--; }
+    });
+    const { hass } = twoCameras();
+    const group = document.createElement('fw-camera-test') as any;
+    group.setConfig({ cameras: discoverCameras(hass) }); document.body.append(group); group.hass = hass;
+    const children = [...group.shadowRoot.querySelectorAll('fw-camera-test')] as any[];
+    children.forEach(c => { c.visible = true; c.hass = hass; });
+    const first = children[0].shadowRoot.querySelector('ha-camera-stream');
+    expect(first.stateObj.entity_id).toBe('camera.garden_hd_stream');
+    expect(children[1].shadowRoot.querySelector('ha-camera-stream')).toBeNull();
+    group.shadowRoot.querySelectorAll('[role=tab]')[1].click();
+    expect(first.isConnected).toBe(false);
+    expect(children[0].shadowRoot.querySelector('ha-camera-stream')).toBeNull();
+    expect(children[1].shadowRoot.querySelector('ha-camera-stream').stateObj.entity_id).toBe('camera.drive_hd_stream');
+    group.shadowRoot.querySelectorAll('[role=tab]')[0].click();
+    expect(children[1].shadowRoot.querySelector('ha-camera-stream')).toBeNull();
+    expect(children[0].shadowRoot.querySelector('ha-camera-stream').stateObj.entity_id).toBe('camera.garden_hd_stream');
+    expect(maximumLive).toBe(1);
+    expect(live).toBe(1);
+    const tab = group.shadowRoot.querySelector('[role=tab]');
+    const label = tab.firstChild;
+    group.hass = { ...hass };
+    expect(tab.firstChild).toBe(label);
+    group.remove(); expect(live).toBe(0);
   });
 });

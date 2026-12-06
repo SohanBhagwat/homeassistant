@@ -1,4 +1,5 @@
 import { el, icon, connected, emitError, setChildren, setText, moreInfo, type Hass, type Entity } from './types';
+import { normalizeCamera, type ResolvedCameraConfig } from './camera-discovery';
 import css from './camera.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 
@@ -16,7 +17,10 @@ import glass from './glass.css' with { type: 'text' };
 export interface CameraConfig {
   type?: string;
   /** The camera entity to show, e.g. camera.garden_hd_stream. */
-  entity: string;
+  entity?: string;
+  /** Independent cameras, shown with tabs by default or simultaneously in a grid. */
+  cameras?: CameraConfig[];
+  layout?: 'tabs' | 'grid';
   /** Tapo prefix, e.g. "garden" for switch.garden_privacy. Without it only the live view is shown. */
   prefix?: string;
   name?: string;
@@ -70,7 +74,22 @@ export function cameraEvents(hass: Hass, config?: CameraConfig) {
 
 export class FlatwhiteCameraCard extends HTMLElement {
   private root = this.attachShadow({ mode: 'open' });
-  private config: CameraConfig = { entity: '' };
+  private config: ResolvedCameraConfig = { entity: '' };
+  private input: CameraConfig = {};
+  private childrenCards: FlatwhiteCameraCard[] = [];
+  private tabs: HTMLButtonElement[] = [];
+  private selected = 0;
+  private enabled = true;
+  /** A hidden tab cannot stream, even before its intersection callback arrives. */
+  set streamEnabled(value: boolean) { this.enabled = value; this.update(); }
+  get activeConfig(): ResolvedCameraConfig { return this.childrenCards[this.selected]?.activeConfig ?? this.config; }
+  /** Select a camera from a dashboard activity link. Grid cameras remain visible together. */
+  selectEntity(entity: string): boolean {
+    if (!this.childrenCards.length) return this.config.entity === entity;
+    const index = this.childrenCards.findIndex(child => child.activeConfig.entity === entity);
+    if (index < 0) return false;
+    this.selectCamera(index); return true;
+  }
   private data?: Hass;
   private nodes: Record<string, HTMLElement> = {};
   private detectButtons: { value: Detect; button: HTMLButtonElement }[] = [];
@@ -86,8 +105,10 @@ export class FlatwhiteCameraCard extends HTMLElement {
   attributeChangedCallback() { this.applyAppearance(); }
 
   setConfig(config: CameraConfig) {
-    if (!config.entity?.startsWith('camera.')) throw new Error('Set the camera entity, e.g. camera.garden_hd_stream.');
-    this.config = { ...config };
+    if (!config.cameras?.length && !config.prefix && !config.entity?.startsWith('camera.')) throw new Error('Set a camera entity or Tapo prefix.');
+    this.input = { ...config };
+    this.config = normalizeCamera(this.data, config);
+    this.childrenCards = []; this.tabs = []; this.selected = 0;
     this.nodes = {};
     this.detectButtons = [];
     this.moveButtons = [];
@@ -95,7 +116,7 @@ export class FlatwhiteCameraCard extends HTMLElement {
     this.build();
     this.update();
   }
-  set hass(value: Hass) { this.data = value; this.update(); }
+  set hass(value: Hass) { this.data = value; this.config = normalizeCamera(value, this.input); this.update(); }
   get hass() { return this.data as Hass; }
   connectedCallback() {
     this.build();
@@ -107,6 +128,7 @@ export class FlatwhiteCameraCard extends HTMLElement {
     } else this.visible = true;
   }
   disconnectedCallback() {
+    this.visible = false;
     this.io?.disconnect();
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.dropStream();
@@ -124,6 +146,7 @@ export class FlatwhiteCameraCard extends HTMLElement {
 
   private applyAppearance() {
     const card = this.nodes.card;
+    for (const child of this.childrenCards) child.setAttribute('appearance', this.getAttribute('appearance') || 'light');
     if (!card) return;
     const dark = this.getAttribute('appearance') === 'dark';
     card.classList.toggle('dark', dark);
@@ -131,7 +154,9 @@ export class FlatwhiteCameraCard extends HTMLElement {
   }
 
   private build() {
-    if (this.nodes.card || !this.config.entity) return;
+    if (this.nodes.card) return;
+    if (this.config.cameras?.length) { this.buildGroup(); return; }
+    if (!this.config.entity) return;
     const style = el('style');
     style.textContent = css + glass;
     const card = el('article', 'camera light');
@@ -223,6 +248,61 @@ export class FlatwhiteCameraCard extends HTMLElement {
     this.applyAppearance();
   }
 
+  private buildGroup() {
+    const style = el('style'); style.textContent = css + glass;
+    const group = el('section', `camera-group ${this.config.layout === 'grid' ? 'camera-grid' : 'camera-tabs'}`);
+    this.nodes.card = group;
+    const tabs = el('div', 'camera-tablist'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Cameras');
+    const panels = el('div', 'camera-panels');
+    this.config.cameras!.forEach((config, index) => {
+      const child = document.createElement(this.localName) as FlatwhiteCameraCard;
+      child.streamEnabled = this.config.layout === 'grid' || index === this.selected;
+      child.setConfig(config); child.id = `camera-panel-${index}`;
+      this.childrenCards.push(child);
+      if (this.config.layout !== 'grid') {
+        child.setAttribute('role', 'tabpanel'); child.setAttribute('aria-labelledby', `camera-tab-${index}`);
+        const tab = el('button', 'camera-tab', config.name || `Camera ${index + 1}`); tab.type = 'button'; tab.id = `camera-tab-${index}`;
+        tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', child.id);
+        tab.addEventListener('click', () => this.selectCamera(index));
+        tab.addEventListener('keydown', e => {
+          const next = e.key === 'ArrowRight' ? (index + 1) % this.childrenCards.length : e.key === 'ArrowLeft' ? (index - 1 + this.childrenCards.length) % this.childrenCards.length : e.key === 'Home' ? 0 : e.key === 'End' ? this.childrenCards.length - 1 : undefined;
+          if (next !== undefined) { e.preventDefault(); this.selectCamera(next); this.tabs[next].focus(); }
+        });
+        this.tabs.push(tab); tabs.append(tab);
+      }
+      panels.append(child);
+    });
+    if (this.config.layout !== 'grid') group.append(tabs);
+    group.append(panels); this.root.replaceChildren(style, group);
+    let start: { x: number; y: number } | undefined;
+    panels.addEventListener('touchstart', e => {
+      start = undefined;
+      if (this.config.layout === 'grid' || e.touches.length !== 1 || e.composedPath().some(n => n instanceof HTMLElement && n.matches('button,input,select,a'))) return;
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    panels.addEventListener('touchcancel', () => { start = undefined; }, { passive: true });
+    panels.addEventListener('touchmove', e => { if (e.touches.length !== 1) start = undefined; }, { passive: true });
+    panels.addEventListener('touchend', e => {
+      const before = start; start = undefined; if (!before || e.touches.length || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - before.x, dy = e.changedTouches[0].clientY - before.y;
+      if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5) this.selectCamera((this.selected + (dx < 0 ? 1 : -1) + this.childrenCards.length) % this.childrenCards.length);
+    }, { passive: true });
+    this.selectCamera(0); this.applyAppearance();
+  }
+  private selectCamera(index: number) {
+    this.selected = index;
+    // Stop the previous tab before starting its replacement, in either direction.
+    if (this.config.layout !== 'grid') this.childrenCards.forEach((child, i) => {
+      if (i !== index) child.streamEnabled = false;
+    });
+    this.childrenCards.forEach((child, i) => {
+      const active = this.config.layout === 'grid' || i === index;
+      child.streamEnabled = this.enabled && active; child.hidden = !active;
+      if (this.tabs[i]) { this.tabs[i].setAttribute('aria-selected', String(active)); this.tabs[i].tabIndex = active ? 0 : -1; }
+    });
+    this.dispatchEvent(new CustomEvent('flatwhite-camera-selected', { detail: { entity: this.childrenCards[index]?.activeConfig.entity }, bubbles: true, composed: true }));
+  }
+
   private async setDetect(value: Detect) {
     const person = this.e('select', 'person_detection');
     const pet = this.e('select', 'pet_detection');
@@ -308,6 +388,11 @@ export class FlatwhiteCameraCard extends HTMLElement {
 
   private update() {
     if (!this.nodes.card || !this.data) return;
+    if (this.childrenCards.length) {
+      this.childrenCards.forEach((child, i) => { child.streamEnabled = this.enabled && (this.config.layout === 'grid' || i === this.selected); child.hass = this.data!; if (this.tabs[i]) setText(this.tabs[i], child.activeConfig.name || this.data!.states[child.activeConfig.entity]?.attributes.friendly_name || `Camera ${i + 1}`); });
+      return;
+    }
+    this.dataset.cameraEntity = this.config.entity;
     const n = this.nodes;
     const cam = this.data.states[this.config.entity];
     const online = connected(this.data) && !!cam && cam.state !== 'unavailable';
@@ -329,7 +414,7 @@ export class FlatwhiteCameraCard extends HTMLElement {
     (n.privacy as HTMLButtonElement).disabled = !connected(this.data) || !cam || cam.state === 'unavailable' || (!!this.busy && this.busy !== 'privacy');
 
     // Only stream while someone can see it.
-    const play = online && !privacy && this.visible && document.visibilityState !== 'hidden';
+    const play = online && !privacy && this.enabled && this.isConnected && this.visible && document.visibilityState !== 'hidden';
     if (play && cam) this.showStream(cam);
     else this.dropStream();
     n.veil.hidden = play || (online && !privacy && !this.visible);

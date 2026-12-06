@@ -1,4 +1,4 @@
-export interface Entity { entity_id: string; state: string; attributes: Record<string, any>; last_changed?: string; }
+export interface Entity { entity_id: string; state: string; attributes: Record<string, any>; last_changed?: string; last_updated?: string; last_reported?: string; }
 export interface Hass { states: Record<string, Entity>; entities?: Record<string, any>; devices?: Record<string, any>; areas?: Record<string, any>; floors?: Record<string, any>; user?: {name?: string; is_admin?: boolean}; themes?: {darkMode?: boolean}; locale?: {language?: string}; config?: {unit_system?: {temperature?: string}}; connection?: {connected?: boolean}; callService: (domain:string, service:string, data?:Record<string,unknown>)=>Promise<unknown>; callWS?: (message:Record<string,unknown>)=>Promise<any>; }
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] { const e=document.createElement(tag); if(className)e.className=className; if(text!==undefined)e.textContent=text; return e; }
 export function icon(name:string) { const e=document.createElement('ha-icon');e.setAttribute('icon',name);return e; }

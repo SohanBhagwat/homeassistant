@@ -111,3 +111,11 @@ select {
 @media (prefers-reduced-motion: no-preference) {
   .privacy, .segment, .move { transition: background-color .18s ease, color .18s ease; }
 }
+
+.camera-group { min-width: 0; }
+.camera-tablist { display: flex; gap: 6px; padding: 0 16px 10px; overflow-x: auto; }
+.camera-tab { flex: 0 0 auto; border: 0; border-radius: 999px; padding: 10px 16px; background: var(--well); color: var(--muted); font-weight: 600; }
+.camera-tab[aria-selected="true"] { background: var(--raised); color: var(--fg); }
+.camera-panels { min-width: 0; }
+.camera-tabs .camera-panels { touch-action: pan-y; }
+.camera-grid .camera-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }

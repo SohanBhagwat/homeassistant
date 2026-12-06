@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { applyEdits, CARD_KEYS, customiseYaml, findCards, replaceAt, type Edit } from '../src/customise';
-import { clearStoredEdits, CustomiseSession, dashboardPath, editsKey, orderEdit, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise, storedEdits, storeEdits } from '../src/customise-mode';
+import { clearStoredEdits, CustomiseSession, customiseChrome, dashboardPath, editsKey, orderEdit, overviewMoveOrder, placementEdit, placementState, roomSheetEdits, saveCustomise, storedEdits, storeEdits } from '../src/customise-mode';
 import { dropIndex, dropTarget, moveItem, pressIntent, type Rect } from '../src/drag';
+import type { CustomiseView } from '../src/customise-mode';
 import type { Hass } from '../src/types';
 
 const HOME = 'custom:flatwhite-home-card';
@@ -348,5 +350,63 @@ describe('orderEdit', () => {
   test('the default order clears an order saved earlier, keeping the rest of customise', () => {
     const base = { type: HOME, customise: { rooms: { order: ['kitchen', 'living_room'], hidden: ['garage'] } } };
     expect(applyEdits(base, [orderEdit('roomOrder', [...natural], natural)])).toEqual({ type: HOME, customise: { rooms: { hidden: ['garage'] } } });
+  });
+});
+
+
+describe('lights grouping in Customise', () => {
+  test('persists grouping edits across a dashboard reload and previews both choices', () => {
+    const session = new CustomiseSession();
+    const storage = fakeStorage();
+    session.add({ kind: 'lightsGrouping', grouping: 'room' });
+    storeEdits(storage, 'grouping', session.edits);
+    const restored = new CustomiseSession();
+    restored.edits = storedEdits(storage, 'grouping');
+    expect(restored.preview(card).lights_grouping).toBe('room');
+    restored.add({ kind: 'lightsGrouping' });
+    expect(restored.preview(card)).not.toHaveProperty('lights_grouping');
+  });
+
+  test('saves grouping into the fresh card without changing other settings', async () => {
+    const fresh = { ...card, lights: [{ entity: 'light.desk' }] };
+    const { hass, calls } = fakeHass({ config: dashboard(fresh) });
+    await saveCustomise(hass, [{ kind: 'lightsGrouping', grouping: 'room' }], { pathname: '/lovelace/0' });
+    const saved = calls.find(c => c.type === 'lovelace/config/save')!.config as any;
+    expect(saved.views[0].cards[1]).toEqual({ ...fresh, lights_grouping: 'room' });
+  });
+
+  test('turning grouping off in a YAML dashboard provides an explicit replacement', async () => {
+    const { hass } = fakeHass({ config: dashboard({ ...card, lights_grouping: 'room' }), dashboards: [{ url_path: 'home-dash', mode: 'yaml' }] });
+    const result = await saveCustomise(hass, [{ kind: 'lightsGrouping' }], { pathname: '/home-dash/main' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.yaml).toContain('lights_grouping: null');
+  });
+
+  test('the labeled checkbox emits only the grouping edit and restores its checked state', () => {
+    GlobalRegistrator.register({ url: 'http://localhost/' });
+    try {
+      const page = document.createElement('div');
+      const main = document.createElement('main');
+      main.innerHTML = '<div class="bento"><section data-card="lights"></section></div>';
+      page.append(main);
+      document.body.append(page);
+      const received: Edit[][] = [];
+      const view: CustomiseView = {
+        session: new CustomiseSession(), cancel() {}, done() {}, dismissFallback() {},
+        rooms: [], areaRooms: [], hiddenRooms: [], overviewOrder: [...CARD_KEYS], overviewHidden: [], hiddenEntities: [],
+        lightsGrouping: 'room', placement: () => ({ value: 'none', found: 'none' }),
+        edit: edits => { received.push(edits); },
+      };
+      customiseChrome(page, main, view);
+      const input = page.querySelector<HTMLInputElement>('.lights-grouping')!;
+      expect(input.checked).toBe(true);
+      expect(input.closest('label')!.textContent).toBe('Group lights by room');
+      expect(input.closest('[data-no-drag]')).not.toBeNull();
+      input.click();
+      expect(received).toEqual([[{ kind: 'lightsGrouping' }]]);
+      input.click();
+      expect(received[1]).toEqual([{ kind: 'lightsGrouping', grouping: 'room' }]);
+      page.remove();
+    } finally { GlobalRegistrator.unregister(); }
   });
 });
