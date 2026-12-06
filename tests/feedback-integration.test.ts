@@ -117,7 +117,7 @@ describe('camera feedback through the Home card', () => {
     const other=document.createElement('flatwhite-home-card') as any;other.setConfig({});document.body.append(other);other.hass=hass;
     await settle();const root=other.shadowRoot as ShadowRoot;
     openRoom(root,'Garden');expect(camera(root)).not.toBeNull();
-    openRoom(root,'Porch');expect(camera(root)).toBeNull();
+    openRoom(root,'Porch');expect(camera(root)?.activeConfig.entity).toBe('camera.porch_hd_stream');
   });
 
   test('an explicit room placement overrides the selected camera device area', async () => {
@@ -129,17 +129,43 @@ describe('camera feedback through the Home card', () => {
     expect(camera(root)).toBeNull();
   });
 
-  test('switching camera tabs keeps the group in its initially configured room', async () => {
-    const { root } = fixture({ camera: [{ prefix: 'porch' }, { prefix: 'garden' }] });
-    await settle();
-    openRoom(root, 'Porch');
-    const tabs = camera(root).shadowRoot.querySelectorAll('[role=tab]');
-    tabs[1].click();
+  test('overview retains all cameras and its selection while each room shows only its cameras', async () => {
+    const {root,card,hass}=fixture({camera:[{prefix:'porch'},{prefix:'garden'}]});await settle();
+    camera(root).shadowRoot.querySelectorAll('[role=tab]')[1].click();
     expect(camera(root).activeConfig.entity).toBe('camera.garden_hd_stream');
-    openRoom(root, 'Garden');
-    expect(camera(root)).toBeNull();
-    openRoom(root, 'Porch');
-    expect(camera(root)?.activeConfig.entity).toBe('camera.garden_hd_stream');
+    openRoom(root,'Porch');expect(camera(root).activeConfig.entity).toBe('camera.porch_hd_stream');
+    expect(leaves(camera(root))).toHaveLength(0);
+    openRoom(root,'Garden');expect(camera(root).activeConfig.entity).toBe('camera.garden_hd_stream');
+    openRoom(root,'Overview');expect(leaves(camera(root))).toHaveLength(2);
+    expect(camera(root).activeConfig.entity).toBe('camera.garden_hd_stream');
+    const group=camera(root);card.hass={...hass,states:{...hass.states}};expect(camera(root)).toBe(group);
+  });
+
+  test('entity area overrides device area and explicit camera room overrides both', async () => {
+    const {root,card,hass}=fixture();hass.entities['camera.porch_hd_stream'].area_id='garden';card.hass={...hass};
+    openRoom(root,'Garden');expect(leaves(camera(root))).toHaveLength(2);
+    openRoom(root,'Porch');expect(camera(root)).toBeNull();
+    card.setConfig({camera:[{prefix:'porch',room:'porch'},{prefix:'garden',room:'none'}]});card.hass=hass;
+    openRoom(root,'Porch');expect(camera(root).activeConfig.entity).toBe('camera.porch_hd_stream');
+    openRoom(root,'Garden');expect(camera(root)).toBeNull();
+    openRoom(root,'Overview');expect(leaves(camera(root))).toHaveLength(2);
+  });
+
+  test('a live area reassignment removes the camera from the room currently open', async () => {
+    const {root,card,hass}=fixture();hass.entities['light.kitchen']={area_id:'porch'};
+    card.hass={...hass,entities:{...hass.entities}};await settle();openRoom(root,'Porch');
+    expect(camera(root).activeConfig.entity).toBe('camera.porch_hd_stream');
+    const entities={...hass.entities,'camera.porch_hd_stream':{...hass.entities['camera.porch_hd_stream'],area_id:'garden'}};
+    card.hass={...hass,entities};expect(camera(root)===null).toBe(true);
+    openRoom(root,'Garden');expect(leaves(camera(root))).toHaveLength(2);
+  });
+
+  test('per-camera room can add an otherwise unused HA area and works without discovery', async () => {
+    const {root,card,hass}=fixture();hass.areas.kitchen={area_id:'kitchen',name:'Kitchen'};
+    card.setConfig({camera:[{prefix:'porch',room:'kitchen'},{prefix:'garden'}]});card.hass=hass;
+    openRoom(root,'Kitchen');expect(camera(root).activeConfig.entity).toBe('camera.porch_hd_stream');
+    card.setConfig({discover:false,rooms:[{id:'kitchen',name:'Kitchen',icon:'mdi:home'}],camera:[{prefix:'porch',room:'kitchen'},{prefix:'garden'}]});card.hass=hass;
+    openRoom(root,'Kitchen');expect(camera(root).activeConfig.entity).toBe('camera.porch_hd_stream');
   });
 
   test('an explicit camera array renders both streams in grid layout with individual controls', async () => {

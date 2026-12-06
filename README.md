@@ -289,10 +289,11 @@ All discovered camera devices appear in tabs, with horizontal swipes over the li
 camera:
   - entity: camera.garden_hd_stream
   - prefix: driveway
+    room: garage  # optional room/HA area ID override
 camera_layout: grid  # omit for tabs
 ```
 
-A single `{ entity: ... }`, `{ prefix: ... }` or `{ entity: ..., prefix: ... }` remains supported. Tapo controls and the device name are inferred from Home Assistant’s entity/device registry when available. Generic cameras keep a live view. The first configured camera determines the discovered room placement; tab switching keeps that placement. Printer and vacuum cameras stay with their respective cards.
+A single `{ entity: ... }`, `{ prefix: ... }` or `{ entity: ..., prefix: ... }` remains supported. Tapo controls and the device name are inferred from Home Assistant’s entity/device registry when available. Generic cameras keep a live view. The overview includes every configured camera. Each room page shows only its cameras, using the entity area first, then the device area. Set a per-camera `room` to override that assignment, or `room: none` to keep it on the overview only. A legacy `placement.camera` override still moves cameras together unless a camera has its own `room`. Overview and room tab selections are remembered independently. Printer and vacuum cameras stay with their respective cards.
 
 In **Customise**, the Lights overlay includes **Group lights by room**, with an immediate preview and the same Done/Cancel behavior as other settings.
 

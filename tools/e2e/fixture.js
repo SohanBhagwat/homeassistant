@@ -107,7 +107,7 @@ function patch(id, state) { states[id] = { ...states[id], state }; publish(); }
 card.setConfig(config);
 document.body.append(card);
 publish();
-window.harness = { card, calls, states, config, statisticRequests, failStatistics(value) { rejectStats = value; }, patch, configure(next) { card.setConfig(next); publish(); }, rejectNext() { rejectNext = true; }, clearCalls() { calls.length = 0; } };
+window.harness = { card, calls, states, config, statisticRequests, reassignArea(id, area_id) { entities[id]={...entities[id],area_id};hass.entities={...entities};publish(); }, failStatistics(value) { rejectStats = value; }, patch, configure(next) { card.setConfig(next); publish(); }, rejectNext() { rejectNext = true; }, clearCalls() { calls.length = 0; } };
 const churn = Number(params.get('churn')) || 0;
 if (churn) setInterval(() => { const i = Math.floor(Math.random() * 40); patch(`sensor.unrelated_${i}`, String(Number(states[`sensor.unrelated_${i}`].state) + 1)); }, 1000 / churn);
 let frames = [];

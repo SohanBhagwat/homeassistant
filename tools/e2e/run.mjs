@@ -271,6 +271,23 @@ async function feedbackScenario(name, options) {
   await text(group.locator('h2').first(),'Garden camera');
   await text(group.locator('h2').last(),'Driveway camera');
   await screenshot(group,`${name}-camera-grid`);
+  await home.locator('.nav-item').filter({hasText:'Living room'}).click();
+  await text(group.locator('h2'),'Garden camera');
+  await count(home.locator('flatwhite-camera-card'),1);
+  await home.locator('.nav-item').filter({hasText:'Garage'}).click();
+  await text(group.locator('h2'),'Driveway camera');
+  await count(home.locator('flatwhite-camera-card'),1);
+  await reveal(page,group);await clear(page);
+  await group.getByRole('button',{name:'Pan left',exact:true}).click();
+  assert.equal((await callLog(page)).at(-1).data.entity_id,'button.driveway_move_left','Room page targets only its camera');
+  await page.evaluate(()=>harness.reassignArea('camera.driveway_hd_stream','kitchen'));
+  await count(home.locator('flatwhite-camera-card'),0);
+  await home.locator('.nav-item').filter({hasText:'Kitchen'}).click();
+  await text(group.locator('h2'),'Driveway camera');
+  await page.evaluate(()=>harness.reassignArea('camera.driveway_hd_stream',undefined));
+  await count(home.locator('flatwhite-camera-card'),0);
+  await home.locator('.nav-item').filter({hasText:'Overview'}).click();
+  await count(group.locator('h2'),2);
   const energy=home.locator('flatwhite-energy-card');
   await reveal(page,energy);
   await text(energy.locator('.when'),'Today so far');
@@ -279,7 +296,7 @@ async function feedbackScenario(name, options) {
   assert.equal(await energy.getByRole('button',{name:'Later',exact:true}).isEnabled(),true);
   await energy.getByRole('button',{name:'Later',exact:true}).click();
   await text(energy.locator('.when'),'Today so far');
-  report.scenarios.push({name:`${name}-feedback`,result:'passed',checks:['two cameras discovered','inactive camera snapshot removed','selected camera control isolation','prefix/entity shorthand','grid layout','today available and yesterday navigable']});
+  report.scenarios.push({name:`${name}-feedback`,result:'passed',checks:['two cameras discovered','inactive camera snapshot removed','selected camera control isolation','prefix/entity shorthand','grid layout','room camera filtering and isolated controls','today available and yesterday navigable']});
   await context.close();
 }
 
