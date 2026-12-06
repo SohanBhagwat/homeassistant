@@ -44,6 +44,7 @@ Open the printed loopback URL. Query parameters:
 - `extra=1`: two Stellantis cars, Tapo camera and grouped lights, alongside 8 lights, 2 TVs, 3 rooms and 40 unrelated sensors.
 - `device=car1` / `device=car2`: choose a car; omit to test automatic selection.
 - `multiCamera=1` with `extra=1`: add a second Tapo device for tabs/grid testing.
+- `wallbox=1` with `extra=1&energy=1`: stale car reports plus a live wallbox; tests safe association, fallback and controls.
 - `today=1` with `energy=1`: return today’s partial statistics instead of delayed history.
 - `privacy=1`: privacy on initially.
 - `churn=20`: 20 unrelated state changes per second.

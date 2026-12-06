@@ -300,6 +300,40 @@ async function feedbackScenario(name, options) {
   await context.close();
 }
 
+async function wallboxScenario(name,options){
+  const context=await browser.newContext({...options,timezoneId:'Europe/Dublin',locale:'en-IE'}),page=await context.newPage();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(`${server.url}/?extra=1&energy=1&wallbox=1&device=car1&churn=20${bundleQuery}`);
+  const home=page.locator('flatwhite-home-card'),fleet=home.locator('flatwhite-tesla-card').first();
+  const panels=fleet.locator('flatwhite-tesla-card[role=tabpanel]'),first=panels.nth(0),second=panels.nth(1);
+  await text(first.locator('.wallbox'),'Charging · 10.2 kW (wallbox)');
+  await text(first.locator('.status'),'Last update 15h ago');await text(first.locator('.charge'),'Last reported charging');
+  assert.equal(await first.locator('.level').textContent(),'47');
+  await text(home.locator('[data-key=tesla]'),'Charging');
+  assert.equal(await first.locator('.car').evaluate(e=>e.classList.contains('charging')),true);
+  await screenshot(fleet,`${name}-wallbox`);
+  await page.evaluate(()=>harness.patch('sensor.wallbox_power','0'));
+  await text(first.locator('.wallbox'),'Wallbox · 0 W');await count(home.locator('[data-key=tesla]'),0);
+  await page.evaluate(()=>harness.patch('sensor.wallbox_power','unavailable'));
+  assert.equal(await first.locator('.wallbox').evaluate(e=>e.hidden),true);
+  await page.evaluate(()=>{harness.patch('sensor.wallbox_power','10200');harness.patch('binary_sensor.vr4_eingesteckt','on');});
+  assert.equal(await first.locator('.wallbox').evaluate(e=>e.hidden),true,'Two plugged cars are ambiguous');
+  await page.evaluate(()=>harness.patch('binary_sensor.vr3_eingesteckt','off'));
+  await fleet.getByRole('tab',{name:'Family car',exact:true}).click();
+  await text(second.locator('.wallbox'),'10.2 kW');await text(second.locator('.status'),'Last update 15h ago');
+  await text(home.locator('[data-key=tesla]'),'Family car');
+  await reveal(page,fleet);await clear(page);
+  const stop=second.getByRole('button',{name:'Charging',exact:true});await stop.click();
+  await second.getByRole('button',{name:'Tap again to stop charging',exact:true}).click();
+  assert.equal((await callLog(page)).at(-1).data.entity_id,'button.vr4_laden_stopp');
+  await page.evaluate(()=>harness.patch('binary_sensor.vr3_eingesteckt','on'));
+  await configure(page,{car:{device:'car1',charger:'sensor.wallbox_power'},energy:{flow:{charger:'sensor.wallbox_power'}}});
+  await text(first.locator('.wallbox'),'10.2 kW');assert.equal(await second.locator('.wallbox').evaluate(e=>e.hidden),true,'Explicit association belongs to the device');
+  assert.deepEqual(errors,[]);
+  report.scenarios.push({name:`${name}-wallbox`,result:'passed',checks:['stale car readings retain age','live wallbox charging and activity','zero/unavailable fallback','ambiguous association suppressed','shared wallbox transfers to one connected car','stop targets selected car','explicit association per device']});
+  await context.close();
+}
+
 async function privacyOnLoad() {
   const context = await browser.newContext({ ...devices['Pixel 10 Pro'] });
   const page = await context.newPage();
@@ -366,6 +400,8 @@ try {
     await functional('android', devices['Pixel 10 Pro']);
     await functional('iphone', devices['iPhone 17 Pro']);
     await privacyOnLoad();
+    await wallboxScenario('desktop',{viewport:{width:1280,height:900}});
+    await wallboxScenario('android',devices['Pixel 10 Pro']);
     await feedbackScenario('desktop',{viewport:{width:1280,height:900}});
     await feedbackScenario('android',devices['Pixel 10 Pro']);
     await energyScenario('desktop',{viewport:{width:1280,height:900}});

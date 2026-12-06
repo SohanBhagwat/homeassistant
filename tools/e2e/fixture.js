@@ -64,6 +64,14 @@ const energyPrefs = { energy_sources: [
 if (params.has('energy')) {
   for(const [id,state,unit] of [['sensor.grid_power','-200','W'],['sensor.solar_power','1.2','kW'],['sensor.battery_power','-500','W'],['sensor.battery_soc','64','%'],['sensor.wallbox_power','0','W']]) add(id,state,{unit_of_measurement:unit});
 }
+if(params.has('wallbox')){
+  const old=new Date(Date.now()-15*3600000).toISOString();
+  for(const [id,e] of Object.entries(states))if(/\.vr[34]_/.test(id))e.last_updated=old;
+  states['sensor.vr3_batterie'].state='47';states['sensor.vr3_reichweite'].state='204';states['sensor.vr3_laderate'].state='64';
+  states['binary_sensor.vr3_ladt'].state='on';states['binary_sensor.vr4_ladt'].state='off';
+  states['binary_sensor.vr4_eingesteckt'].state='off';
+  states['sensor.wallbox_power'].state='10200';states['sensor.grid_power'].state='10200';states['sensor.solar_power'].state='0';states['sensor.battery_power'].state='0';
+}
 const statisticRequests = [];
 let rejectStats = false;
 const calls = [];

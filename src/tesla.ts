@@ -1,4 +1,6 @@
 import { el, icon, connected, emitError, setChildren, setText, type Hass, type Entity } from './types';
+import {wallboxReading,type ChargerContext} from './car-charger';
+import {powerLabel} from './energy-sources';
 import css from './tesla.css' with { type: 'text' };
 import glass from './glass.css' with { type: 'text' };
 import { photo as photoUrl, bindPhoto } from './photos';
@@ -23,6 +25,10 @@ export interface TeslaConfig {
   /** Home Assistant device identity and other discovered household cars. */
   device?: string;
   vehicles?: TeslaConfig[];
+  /** Explicit wallbox power sensor; independent of the car integration telemetry. */
+  charger?: string;
+  /** Household identities and candidate wallboxes, supplied by the dashboard. */
+  chargerContext?: ChargerContext;
   type?: string;
   /** Tesla device prefix, e.g. "my_model_3". */
   prefix?: string;
@@ -106,7 +112,7 @@ export function carGlance(hass: Hass, config?: TeslaConfig) {
   const level = Number.parseFloat(state('level') ?? '');
   const lvl = Number.isFinite(level) ? level : undefined;
   const limit = make === 'stellantis' ? (state('limit_on') === 'on' ? STELLANTIS_LIMIT : undefined) : Number.parseFloat(state('limit') ?? '') || undefined;
-  return { charging: chargeState(make, state, lvl, limit) === 'charging' && !staleData(hass, config), level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
+  return { charging: (chargeState(make, state, lvl, limit) === 'charging' && !staleData(hass, config)) || !!wallboxReading(hass,config)?.active, level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
 }
 
 /** `watch`: an entity the car updates when the command lands; until it changes the button says it is sending. */
@@ -189,7 +195,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     options.forEach((v,i)=>{
       const key=this.vehicleKey(v);let child=this.vehicleCards.get(key),tab=this.vehicleTabs.get(key);
       if(!child){child=new FlatwhiteTeslaCard();child.setAttribute('role','tabpanel');child.style.setProperty('--car-selector-space','56px');child.id=`car-panel-${this.vehicleSequence++}`;this.vehicleCards.set(key,child);panels.append(child);}
-      child.setConfig({...v,vehicles:undefined});if(this.data)child.hass=this.data;
+      child.setConfig({...v,vehicles:undefined,chargerContext:this.config.chargerContext});if(this.data)child.hass=this.data;
       if(child.getAttribute('appearance')!==(this.getAttribute('appearance')||'light'))child.setAttribute('appearance',this.getAttribute('appearance')||'light');
       if(!tab){tab=el('button','car-tab');tab.type='button';tab.setAttribute('role','tab');tab.id=`car-tab-${child.id}`;tab.addEventListener('click',()=>this.selectVehicle(key));tab.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const all=[...this.vehicleCards.keys()];const next=e.key==='Home'?all[0]:e.key==='End'?all.at(-1)!:all[(all.indexOf(key)+(e.key==='ArrowRight'?1:-1)+all.length)%all.length];this.selectVehicle(next);this.vehicleTabs.get(next)?.focus({preventScroll:true});});this.vehicleTabs.set(key,tab);tabs.append(tab);}
       setText(tab,v.name||v.prefix||`Car ${i+1}`);tab.title=tab.textContent||'';tab.setAttribute('aria-controls',child.id);child.setAttribute('aria-labelledby',tab.id);
@@ -312,11 +318,12 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const readout = el('div', 'readout');
     this.nodes.range = el('span', 'range');
     this.nodes.charge = el('p', 'charge');
+    this.nodes.wallbox = el('p', 'wallbox');this.nodes.wallbox.hidden=true;
     const facts = el('div', 'facts');
     this.nodes.cabin = el('span', 'fact');
     this.nodes.outside = el('span', 'fact');
     facts.append(this.nodes.cabin, this.nodes.outside);
-    readout.append(el('span', 'r-label', 'Range'), this.nodes.range, this.nodes.charge, facts);
+    readout.append(el('span', 'r-label', 'Range'), this.nodes.range, this.nodes.charge, this.nodes.wallbox, facts);
     battery.append(gauge, readout);
 
     const actions = el('div', 'actions');
@@ -340,7 +347,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       const doors = this.e('doors')?.state;
       const locked = doors === 'off';
       const precond = this.e('precond')?.state === 'on';
-      const charging = this.e('charging')?.state === 'on';
+      const charging = this.e('charging')?.state === 'on' || !!wallboxReading(this.data!,this.config)?.active;
       const limitOn = this.e('limit_on')?.state === 'on';
       const list: (Action & { needs: CarKey })[] = [
         {
@@ -483,7 +490,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const charge = chargeState(this.make, (key) => this.e(key)?.state, level, limit);
     const dataAge = carDataAge(this.data, this.config);
     const stale = (dataAge ?? 0) >= STALE_DATA_MS;
-    const isCharging = charge === 'charging' && !stale;
+    const wallbox=wallboxReading(this.data,this.config);
+    const isCharging = charge === 'charging' && !stale || !!wallbox?.active;
     const statusState = this.e('status')?.state;
     const awake = stellantis ? true : statusState === 'on';
     const lockState = stellantis ? this.e('doors')?.state : this.e('lock')?.state;
@@ -537,6 +545,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     n.bar.setAttribute('aria-valuetext', level !== undefined ? `${Math.round(level)}%${limit !== undefined ? `, limit ${Math.round(limit)}%` : ''}` : 'Unknown');
 
     setText(n.charge, stale && charge === 'charging' ? 'Last reported charging' : this.chargeLine(charge, limit));
+    if(n.wallbox.hidden!==!wallbox)n.wallbox.hidden=!wallbox;
+    setText(n.wallbox,wallbox?`${wallbox.active?'Charging':'Wallbox'} · ${powerLabel(wallbox.power,this.data.locale?.language)}${wallbox.active?' (wallbox)':''}`:'');
 
     const cabin = this.num('cabin');
     const outside = this.num('outside');
