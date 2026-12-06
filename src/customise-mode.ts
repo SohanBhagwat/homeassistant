@@ -37,7 +37,7 @@ export function dashboardPath(pathname: string): string | null {
  * Storage can be missing, blocked or full, so every access is guarded and a failure just means nothing is kept.
  */
 export const editsKey = (pathname: string) => `flatwhite-customise:${dashboardPath(pathname) ?? 'lovelace'}`;
-const EDIT_KINDS = new Set<Edit['kind']>(['roomOrder', 'overviewOrder', 'roomName', 'roomIcon', 'hide', 'place']);
+const EDIT_KINDS = new Set<Edit['kind']>(['roomOrder', 'overviewOrder', 'roomName', 'roomIcon', 'hide', 'place', 'lightsGrouping']);
 export function storeEdits(storage: Storage | undefined, key: string, edits: Edit[]) {
   try {
     if (edits.length) storage?.setItem(key, JSON.stringify(edits)); else storage?.removeItem(key);
@@ -80,7 +80,7 @@ export async function saveCustomise(hass: Hass, edits: Edit[], { card = {}, path
     const paths = findCards(fresh);
     const found = paths.length === 1 ? at(fresh, paths[0]) : undefined;
     const next = applyEdits(found ?? card, edits);
-    const yaml = customiseYaml(next);
+    const yaml = customiseYaml(next, edits);
     if (yamlMode) return { ok: false, reason: 'yaml-mode', yaml };
     if (!paths.length) return { ok: false, reason: 'not-found', yaml };
     if (paths.length > 1) return { ok: false, reason: 'several', yaml };
@@ -111,6 +111,8 @@ export interface CustomiseView {
   overviewHidden: CardKey[];
   /** Lights and speakers left out. */
   hiddenEntities: string[];
+  /** Whether the overview Lights card is grouped by room. */
+  lightsGrouping?: 'room';
   /** Which room page shows an appliance: what's chosen now and where Flatwhite found it, as `placementState` gives. */
   placement(card: ApplianceKey): { value: string; found: string };
   hass?: Hass;
@@ -237,6 +239,7 @@ function editCards(main: HTMLElement, view: CustomiseView) {
     tools.append(move(at - 1, 'earlier', 'mdi:chevron-left'), move(at + 1, 'later', 'mdi:chevron-right'), eye);
     bar.append(grip, el('span', 'card-edit-name', name), tools);
     box.append(bar);
+    if (key === 'lights') box.append(lightsGroupingToggle(view, `${sel} .lights-grouping`));
     if ((APPLIANCE_KEYS as CardKey[]).includes(key)) box.append(roomMenu(key as ApplianceKey, name, view, `${sel} select`));
     covers.push([card, box]);
     return box;
@@ -259,6 +262,18 @@ function editCards(main: HTMLElement, view: CustomiseView) {
   if (!covers.length) return;
   main.append(layer);
   follow(layer, main, covers);
+}
+
+/** A native checkbox keeps this available to touch, keyboard and assistive technology. */
+function lightsGroupingToggle(view: CustomiseView, focus: string) {
+  const field = el('label', 'card-room card-grouping');
+  field.dataset.noDrag = '';
+  const input = el('input', 'lights-grouping');
+  input.type = 'checkbox';
+  input.checked = view.lightsGrouping === 'room';
+  input.addEventListener('change', () => view.edit([{ kind: 'lightsGrouping', ...(input.checked ? { grouping: 'room' as const } : {}) }], focus));
+  field.append(input, el('span', '', 'Group lights by room'));
+  return field;
 }
 
 /** Show in room: every room in bar order (hidden ones marked), then Overview only. */

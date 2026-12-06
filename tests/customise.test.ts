@@ -99,6 +99,14 @@ test('withoutHidden', () => {
 const T = 'custom:flatwhite-home-card';
 
 describe('applyEdits', () => {
+  test('groups lights and restores the default without retaining an override', () => {
+    const base = { type: T, lights: [{ entity: 'light.desk' }], placement: { printer: 'office' } };
+    const grouped = applyEdits(base, [{ kind: 'lightsGrouping', grouping: 'room' }]);
+    expect(grouped.lights_grouping).toBe('room');
+    expect(base).not.toHaveProperty('lights_grouping');
+    expect(applyEdits(grouped, [{ kind: 'lightsGrouping' }])).toEqual(base);
+    expect(applyEdits(grouped, [{ kind: 'roomName', id: 'office', name: 'Study' }]).lights_grouping).toBe('room');
+  });
   test('sets orders and names', () => {
     const out = applyEdits({ type: T, name: 'X' }, [{ kind: 'roomOrder', order: ['b', 'a'] }, { kind: 'roomName', id: 'a', name: 'A2' }]);
     expect(out.customise.rooms.order).toEqual(['b', 'a']);
@@ -205,6 +213,11 @@ describe('customiseYaml', () => {
     expect(y).toContain('- a');
     expect(y).toContain('printer: none');
     expect(y).not.toContain('type:');
+  });
+  test('includes grouping and explicitly clears it in a YAML fallback', () => {
+    expect(customiseYaml({ lights_grouping: 'room' })).toBe('lights_grouping: room\n');
+    expect(customiseYaml({}, [{ kind: 'lightsGrouping' }])).toBe('lights_grouping: null\n');
+    expect(customiseYaml({})).toBe('');
   });
   test('quotes strings that need it', () => {
     const y = customiseYaml({ customise: { rooms: { names: { a: 'Mum: Dad', b: '#hash', c: 'yes' } } } });

@@ -6,7 +6,7 @@ afterAll(() => GlobalRegistrator.unregister());
 afterEach(() => document.body.replaceChildren());
 
 const { discover } = await import('../src/discover');
-const { FlatwhiteTeslaCard, carGlance, carIds, chargeState, fullTime } = await import('../src/tesla');
+const { FlatwhiteTeslaCard, carGlance, carDataAge, carIds, chargeState, fullTime } = await import('../src/tesla');
 customElements.define('flatwhite-tesla-card', FlatwhiteTeslaCard);
 
 const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state, attributes });
@@ -347,4 +347,62 @@ describe('Choosing a car by Home Assistant device', () => {
     expect(root.querySelector('h2')?.textContent).toBe('e-208');
   });
 
+});
+
+
+describe('Charging data age', () => {
+  function mount(over: Record<string, string> = {}) {
+    const { hass } = stellantisHass({ 'binary_sensor.vr3_ladt': 'on', 'sensor.vr3_laderate': '56', ...over });
+    const config = discover(hass).tesla!;
+    const card = document.createElement('flatwhite-tesla-card') as any;
+    card.setConfig(config);
+    document.body.append(card);
+    card.hass = hass;
+    return { hass, config, card, root: card.shadowRoot as ShadowRoot };
+  }
+  test('hides an expired full-at timestamp but preserves a future estimate', () => {
+    const { hass, config, card, root } = mount();
+    config.entities!.full = 'sensor.vr3_full';
+    hass.states['sensor.vr3_full'] = ent('sensor.vr3_full', new Date(Date.now() - 60000).toISOString());
+    card.setConfig(config);
+    card.hass = hass;
+    expect(root.querySelector('.charge')?.textContent).toBe('Charging · 56 km/h');
+    hass.states['sensor.vr3_full'].state = new Date(Date.now() + 3600000).toISOString();
+    card.hass = hass;
+    expect(root.querySelector('.charge')?.textContent).toContain('full at ');
+  });
+  test('labels stale charging without advertising it as current activity', () => {
+    const { hass, config, card, root } = mount();
+    const at = new Date(Date.now() - 15 * 3600000).toISOString();
+    for (const e of Object.values(hass.states) as any[]) e.last_updated = at;
+    card.hass = hass;
+    expect(root.querySelector('.status')?.textContent).toContain('Last update 15h ago');
+    expect(root.querySelector('.charge')?.textContent).toBe('Last reported charging');
+    expect(root.querySelector('.car')?.classList.contains('charging')).toBe(false);
+    expect(root.querySelector('.gauge')?.classList.contains('charging')).toBe(false);
+    expect(carGlance(hass, config).charging).toBe(false);
+    expect([...root.querySelectorAll('.action .label')].map(n => n.textContent)).toContain('Charging');
+  });
+  test('uses fresh reports of unchanged values, and never treats last_changed as data age', () => {
+    const { hass, config, card, root } = mount();
+    const old = new Date(Date.now() - 15 * 3600000).toISOString();
+    const now = new Date().toISOString();
+    for (const e of Object.values(hass.states) as any[]) { e.last_changed = old; e.last_updated = old; }
+    hass.states['sensor.vr3_batterie'].last_reported = now;
+    card.hass = hass;
+    expect(root.querySelector('.status')?.textContent).not.toContain('Last update');
+    expect(carGlance(hass, config).charging).toBe(true);
+    expect(carDataAge(hass, config)!).toBeLessThan(1000);
+    for (const e of Object.values(hass.states) as any[]) { delete e.last_updated; delete e.last_reported; }
+    expect(carDataAge(hass, config)).toBeUndefined();
+    card.hass = hass;
+    expect(root.querySelector('.status')?.textContent).not.toContain('Last update');
+  });
+  test('another car and unrelated attributes do not refresh this car', () => {
+    const { hass, config } = mount();
+    const old = new Date(Date.now() - 15 * 3600000).toISOString();
+    hass.states['sensor.vr3_batterie'].last_updated = old;
+    hass.states['sensor.other_battery'] = { ...ent('sensor.other_battery', '90'), last_reported: new Date().toISOString() };
+    expect(carDataAge(hass, config)!).toBeGreaterThanOrEqual(15 * 3600000);
+  });
 });

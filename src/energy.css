@@ -125,7 +125,7 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .flow-map > svg { position: absolute; width: 100%; height: 100%; inset: 0; overflow: visible; pointer-events: none; }
 .flow-line { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .2; }
 .flow-line.running { stroke-dasharray: 3 6; opacity: .6; }
-.flow-line.solar { stroke: var(--day); }
+.flow-line.solar, .flow-line.solarBattery { stroke: var(--day); }
 .flow-line.battery { stroke: #248a3d; }
 .energy.dark .flow-line.battery { stroke: #30d158; }
 .flow-node { display: grid; justify-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 3px; z-index: 1; text-align: center; font-variant-numeric: tabular-nums; background: none; }
@@ -159,7 +159,7 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
 .energy:has(.flow-host:not([hidden])) > header .live { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .flow-visible .flow-line.running { animation: energy-flow 2.4s linear infinite; }
-  .flow-line[data-direction="reverse"] { animation-direction: reverse; }
+  .flow-visible .flow-line.running[data-direction="reverse"] { animation-direction: reverse; }
 }
 @keyframes energy-flow { to { stroke-dashoffset: -18; } }
 @container (min-width: 760px) {

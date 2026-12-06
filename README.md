@@ -218,7 +218,7 @@ media:
 # car: { device: YOUR_HOME_ASSISTANT_DEVICE_ID }  # choose the initial car when you have several
 tesla: { prefix: my_model_3, name: Model 3 }     # entity prefix, e.g. sensor.my_model_3_battery_level
 vacuum: vacuum.my_robot
-camera: { entity: camera.garden_hd_stream, prefix: garden }   # prefix: Tapo controls (switch.garden_privacy …); leave out for live view only
+camera: { entity: camera.garden_hd_stream }  # Tapo controls/name inferred from its device; prefix-only also works
 printer: { prefix: p1s_01p00a000000000 }   # Bambu Lab entity prefix, e.g. sensor.p1s_…_print_status
 network:
   ping: binary_sensor.1_1_1_1   # Ping integration (enable its round-trip and packet-loss sensors)
@@ -278,7 +278,23 @@ In Home Assistant, open **Settings → Devices & services → Devices**, open th
 
 This works with Stellantis Vehicles and the supported Tesla integrations. The currently selected car supplies the readings, picture, controls and “Happening now” capsule. The initial car determines the card’s discovered room placement; switching cars keeps the card in that room. `exclude` still applies. If the device is missing or has no supported battery/range entity, the car card is omitted rather than choosing a different car. An explicit `car.device` takes priority over `tesla` and the older `car_battery` / `car_charging` options, and works even with `discover: false`.
 
-Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car. If an integration uses a VIN as the default device name, the model is shown instead; a name you set in Home Assistant is always respected.
+Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car. If an integration uses a VIN as the default device name, the model is shown instead; a name you set in Home Assistant is always respected. Expired charging finish times are hidden. When HA reports telemetry timestamps at least an hour old, the card shows their age and labels charging as last reported. These timestamps reflect receipt by HA, so upstream integrations may still cache older data.
+
+
+### Multiple cameras
+
+All discovered camera devices appear in tabs, with horizontal swipes over the live view to switch. Only the visible camera streams. To select cameras explicitly, use a list; choose `camera_layout: grid` to display them together, with each stream paused offscreen:
+
+```yaml
+camera:
+  - entity: camera.garden_hd_stream
+  - prefix: driveway
+camera_layout: grid  # omit for tabs
+```
+
+A single `{ entity: ... }`, `{ prefix: ... }` or `{ entity: ..., prefix: ... }` remains supported. Tapo controls and the device name are inferred from Home Assistant’s entity/device registry when available. Generic cameras keep a live view. The first configured camera determines the discovered room placement; tab switching keeps that placement. Printer and vacuum cameras stay with their respective cards.
+
+In **Customise**, the Lights overlay includes **Group lights by room**, with an immediate preview and the same Done/Cancel behavior as other settings.
 
 
 ### Solar, battery and EV energy
@@ -293,6 +309,7 @@ energy:
   flow:
     solar: sensor.solar_power       # W or kW, positive generation
     battery: sensor.battery_power   # W or kW, positive discharge / negative charge
+    battery_invert: false          # true if your sensor is positive while charging (e.g. EcoFlow)
     battery_level: sensor.battery_soc  # percent
     charger: sensor.wallbox_power   # W or kW
 ```
@@ -301,7 +318,7 @@ You can omit `statistic` here: discovery fills it and all source statistics from
 
 Missing live readings show **Unavailable**. Home power uses an available home-power sensor from Energy settings, or estimates the balance when grid, solar and battery powers are available. Battery SOC can still be displayed when battery power is unavailable. For several batteries, use `battery_level` to select a meaningful combined SOC sensor; an unweighted average is not shown. Reload the page after changing Energy settings.
 
-History follows the grid meter’s latest reported day, so delayed meters remain supported. Home consumption and estimated self-sufficiency are shown only when the configured sources have matching hourly readings. Individual source totals can still be displayed while waiting for matching readings. Self-sufficiency estimates independence from direct grid import during the selected period, not the renewable origin of energy stored in a battery. Flow motion pauses offscreen and respects reduced-motion settings.
+History opens the grid meter’s latest reported day, including today when readings exist. ESB in Ireland reports through yesterday, so its history stays on yesterday while live power can still come from a separate sensor. Home consumption and estimated self-sufficiency require matching hourly readings. Leading gaps before a solar source’s first reading are treated as zero and labelled as an estimate; missing grid readings, interior gaps and trailing gaps are never filled. Individual source totals can still be displayed while waiting for matching readings. Self-sufficiency estimates independence from direct grid import during the selected period, not the renewable origin of energy stored in a battery. Flow arrows point toward consumers, with a direct solar-to-battery path when solar is charging the battery without grid import. Mixed grid/solar routing is not inferred. Flow motion pauses offscreen and respects reduced-motion settings.
 
 Schema and sign conventions were checked against [Home Assistant’s Energy types](https://github.com/home-assistant/frontend/blob/dev/src/data/energy.ts) and [power distribution](https://github.com/home-assistant/frontend/blob/dev/src/panels/lovelace/cards/energy/hui-power-sankey-card.ts).
 

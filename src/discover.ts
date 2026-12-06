@@ -1,4 +1,5 @@
 import type {Hass} from './types';
+import {discoverCameras,type ResolvedCameraConfig} from './camera-discovery';
 import {energyFromPreferences,type EnergySettings} from './energy-sources';
 import {STELLANTIS,type CarKey,type TeslaConfig} from './tesla';
 
@@ -19,7 +20,7 @@ export interface Discovered {
   tesla?:TeslaConfig;vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
   network?:{ping?:string;speedtest?:string;dns?:string;devices?:{prefix:string;name?:string;icon?:string}[]};
   energy?:EnergySettings;
-  camera?:{entity:string;prefix?:string;name?:string;events?:string[]};
+  camera?:ResolvedCameraConfig|ResolvedCameraConfig[];
   placement?:Partial<Record<Card,string>>;
 }
 
@@ -126,20 +127,13 @@ function run(hass:Hass,exclude:Set<string>,car?:CarSelection):Discovered{
   }
   // Camera: a Tapo camera (tapo_control) first, for its controls; otherwise any camera, for the live view.
   // Cameras on a device another card already shows are left out: a robot vacuum's map, a 3D printer's chamber camera.
-  const cams=ids.filter(id=>id.startsWith('camera.')&&visible(id)&&!shown.has(reg[id]?.device_id));const tapo=cams.filter(id=>platform(id)==='tapo_control');
-  const cam=tapo.find(id=>id.endsWith('_hd_stream'))||tapo[0]||cams[0];
-  if(cam){
-    const m=/^camera\.(.+)_(hd|sd)_stream$/.exec(cam);const dev=reg[cam]?.device_id;const d=device(cam);
-    // Its motion / person / pet sensors, for "Happening now".
-    const events=dev?ids.filter(id=>id.startsWith('binary_sensor.')&&reg[id]?.device_id===dev&&(/motion|occupancy|presence/.test(String(hass.states[id]?.attributes.device_class||''))||/motion|person|people|pet|vehicle/.test(id))):[];
-    out.camera={entity:cam,prefix:platform(cam)==='tapo_control'&&m?m[1]:undefined,name:d?.name_by_user||d?.name||undefined,events:events.length?events:undefined};
-    place('camera',cam);
-  }
+  const cameras=discoverCameras(hass,exclude).filter(c=>!shown.has(reg[c.entity]?.device_id));
+  if(cameras.length){out.camera=cameras.length===1?cameras[0]:cameras;place('camera',cameras[0].entity);}
   out.energy=energyFromPreferences(energyPrefs);
   if(Object.keys(placement).length)out.placement=placement;
 
   // Rooms: the areas that have something to show, in Home Assistant's own order (floor by floor when floors are set up).
-  const used=new Set<string>([...lights.map(l=>l.room),...media.map(m=>m.room),...Object.values(placement) as string[]]);
+  const used=new Set<string>([...lights.map(l=>l.room),...media.map(m=>m.room),...cameras.map(c=>areaOf(c.entity)).filter((id):id is string=>!!id),...Object.values(placement) as string[]]);
   const level=(a:any)=>{const f=a.floor_id&&floors[a.floor_id];return f?Number(f.level??0):0;};
   const rooms=Object.values(areas).filter((a:any)=>used.has(a.area_id)).sort((a:any,b:any)=>level(a)-level(b)).map((a:any)=>({id:a.area_id as string,name:String(a.name),icon:a.icon||pick(ROOM_ICONS,String(a.name),'mdi:texture-box')}));
   if(rooms.length)out.rooms=rooms;

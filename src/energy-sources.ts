@@ -7,7 +7,7 @@ export interface EnergySources {
   live: { grid: PowerSource[]; solar: PowerSource[]; battery: PowerSource[]; home: PowerSource[]; levels: string[] };
 }
 export interface PowerSource { entity?: string; terms?: { entity: string; factor: number }[]; }
-export interface EnergyFlowConfig { solar?: string; battery?: string; battery_level?: string; charger?: string; }
+export interface EnergyFlowConfig { solar?: string; battery?: string; battery_invert?: boolean; battery_level?: string; charger?: string; }
 export interface EnergySettings { statistic: string; cost?: string; power?: string; sources: EnergySources; }
 const ids = (...v: unknown[]) => [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x))];
 const emptySources = (): EnergySources => ({ grid: [], export: [], solar: [], discharge: [], charge: [], devices: [], live: { grid: [], solar: [], battery: [], home: [], levels: [] } });
@@ -77,7 +77,8 @@ export function liveEnergy(hass: Hass, config: FlowInput) {
   const s = config.sources, f = config.flow;
   const grid = config.power ? watts(hass, config.power) : sumPower(hass, s?.live.grid || [], undefined);
   const solar = f?.solar ? watts(hass, f.solar) : sumPower(hass, s?.live.solar || [], s?.solar.length ? undefined : 0);
-  const battery = f?.battery ? watts(hass, f.battery) : sumPower(hass, s?.live.battery || [], s?.discharge.length || s?.charge.length || s?.live.levels.length || f?.battery_level ? undefined : 0);
+  const rawBattery = f?.battery ? watts(hass, f.battery) : sumPower(hass, s?.live.battery || [], s?.discharge.length || s?.charge.length || s?.live.levels.length || f?.battery_level ? undefined : 0);
+  const battery = rawBattery !== undefined && f?.battery_invert ? -rawBattery : rawBattery;
   const measured = sumPower(hass, s?.live.home || [], undefined);
   const balance = grid !== undefined && solar !== undefined && battery !== undefined ? grid + solar + battery : undefined;
   const home = measured ?? (balance !== undefined && balance >= -1 ? Math.max(0, balance) : undefined);
@@ -110,6 +111,18 @@ export function energyTotals(s: EnergySources, series: EnergySeries, from: numbe
   const sum = (list: string[]) => !list.length ? 0 : list.every(id => maps.get(id)!.size) ? list.reduce((n, id) => n + [...maps.get(id)!.values()].reduce((a, b) => a + b, 0), 0) : undefined;
   const required = ids(...s.grid, ...s.export, ...s.solar, ...s.discharge, ...s.charge);
   const times = [...(maps.get(required[0])?.keys() || [])];
+  // A newly configured solar source may begin partway through the day. Only
+  // fill its leading buckets, with an explicit assumption in the UI. Missing
+  // grid readings, interior gaps and trailing gaps still prevent a balance.
+  let assumedSolarZero = false;
+  for (const id of s.solar) {
+    const map = maps.get(id)!;
+    if (!map.size) continue;
+    const first = Math.min(...map.keys());
+    const missing = times.filter(t => t < first && !map.has(t));
+    for (const t of missing) map.set(t, 0);
+    assumedSolarZero ||= missing.length > 0;
+  }
   const aligned = times.length > 0 && required.every(id => maps.get(id)!.size === times.length && times.every(t => maps.get(id)!.has(t)));
   let home = 0, usedGrid = 0;
   const at = (list: string[], t: number) => list.reduce((n, id) => n + (maps.get(id)?.get(t) || 0), 0);
@@ -125,5 +138,5 @@ export function energyTotals(s: EnergySources, series: EnergySeries, from: numbe
     const usedSolar = Math.min(load, solar), usedBattery = Math.min(discharge, load - usedSolar);
     usedGrid += Math.min(grid, Math.max(0, load - usedSolar - usedBattery)); home += load;
   }
-  return { grid: sum(s.grid), export: sum(s.export), solar: sum(s.solar), discharge: sum(s.discharge), charge: sum(s.charge), home: aligned ? home : undefined, sufficiency: aligned && home > 0 ? Math.max(0, Math.min(100, 100 * (1 - usedGrid / home))) : undefined, devices: s.devices.map(d => ({ ...d, value: sum([d.statistic]) })), aligned };
+  return { grid: sum(s.grid), export: sum(s.export), solar: sum(s.solar), discharge: sum(s.discharge), charge: sum(s.charge), home: aligned ? home : undefined, sufficiency: aligned && home > 0 ? Math.max(0, Math.min(100, 100 * (1 - usedGrid / home))) : undefined, devices: s.devices.map(d => ({ ...d, value: sum([d.statistic]) })), aligned, assumedSolarZero };
 }

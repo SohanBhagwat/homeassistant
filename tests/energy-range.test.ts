@@ -55,9 +55,10 @@ describe('bandOf', () => {
 });
 
 describe('anchorDay', () => {
-  test('anchor prefers complete day', () => {
+  test('anchor includes latest partial day instead of locking behind yesterday', () => {
     const hourly = [...hoursOf(D(2026, 12, 1), 24, 0.3), ...hoursOf(D(2026, 12, 2), 10, 0.3)];
-    expect(anchorDay(hourly, [])).toEqual({ day: D(2026, 12, 1), complete: true });
+    expect(anchorDay(hourly, [])).toEqual({ day: D(2026, 12, 2), complete: false });
+    expect(anchorDay(hoursOf(D(2026, 12, 1), 24, 0.3), [])).toEqual({ day: D(2026, 12, 1), complete: true });
   });
   test('falls back to the latest daily total, including a real zero', () => {
     expect(anchorDay([], [{ start: D(2026, 11, 30), change: 9 }, { start: D(2026, 12, 1), change: 0 }])).toEqual({ day: D(2026, 12, 1), complete: true });

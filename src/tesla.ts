@@ -82,6 +82,23 @@ export function chargeState(make: CarMake, state: (key: CarKey) => string | unde
   if (plugged !== 'on') return '';
   return level !== undefined && level >= (limit ?? 100) - 1 ? 'complete' : 'stopped';
 }
+/** Age of the latest telemetry HA received, not how long a value has stayed unchanged. */
+export function carDataAge(hass: Hass, config?: TeslaConfig, now = Date.now()): number | undefined {
+  const ids = carIds(config);
+  const times = (['charging', 'level', 'power'] as CarKey[]).map(key => {
+    const e = hass.states[ids[key] ?? ''];
+    if (!e || !known(e.state)) return NaN;
+    const reported = Date.parse(e.last_reported ?? '');
+    return Number.isFinite(reported) ? reported : Date.parse(e.last_updated ?? '');
+  }).filter(at => Number.isFinite(at) && at <= now);
+  return times.length ? now - Math.max(...times) : undefined;
+}
+const STALE_DATA_MS = 60 * 60 * 1000;
+function staleData(hass: Hass, config?: TeslaConfig) { return (carDataAge(hass, config) ?? 0) >= STALE_DATA_MS; }
+function ageText(age: number) {
+  const hours = Math.floor(age / STALE_DATA_MS);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
 /** What the overview needs: whether the car is charging and its battery level. */
 export function carGlance(hass: Hass, config?: TeslaConfig) {
   const ids = carIds(config), make = carMake(config);
@@ -89,7 +106,7 @@ export function carGlance(hass: Hass, config?: TeslaConfig) {
   const level = Number.parseFloat(state('level') ?? '');
   const lvl = Number.isFinite(level) ? level : undefined;
   const limit = make === 'stellantis' ? (state('limit_on') === 'on' ? STELLANTIS_LIMIT : undefined) : Number.parseFloat(state('limit') ?? '') || undefined;
-  return { charging: chargeState(make, state, lvl, limit) === 'charging', level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
+  return { charging: chargeState(make, state, lvl, limit) === 'charging' && !staleData(hass, config), level: lvl, name: config?.name || (make === 'tesla' ? 'Tesla' : 'Car') };
 }
 
 /** `watch`: an entity the car updates when the command lands; until it changes the button says it is sending. */
@@ -107,6 +124,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   private actionButtons: Record<string, HTMLButtonElement> = {};
   private armed = '';
   private armedTimer?: ReturnType<typeof setTimeout>;
+  private ageTimer?: ReturnType<typeof setInterval>;
   private busy = '';
   /** A command the car hasn't confirmed yet: which action, the watched entity and its state when sent. */
   private pending?: { id: string; entity: string; state?: string; timer: ReturnType<typeof setTimeout> };
@@ -124,8 +142,8 @@ export class FlatwhiteTeslaCard extends HTMLElement {
   }
   set hass(value: Hass) { this.data = value; this.update(); }
   get hass() { return this.data as Hass; }
-  connectedCallback() { this.build(); this.update(); }
-  disconnectedCallback() { if (this.armedTimer) clearTimeout(this.armedTimer); if (this.pending) clearTimeout(this.pending.timer); this.pending = undefined; }
+  connectedCallback() { this.build(); this.update(); if (!this.ageTimer) this.ageTimer = setInterval(() => this.update(), 60000); }
+  disconnectedCallback() { if (this.ageTimer) clearInterval(this.ageTimer); this.ageTimer = undefined; if (this.armedTimer) clearTimeout(this.armedTimer); if (this.pending) clearTimeout(this.pending.timer); this.pending = undefined; }
   getCardSize() { return 6; }
   getGridOptions() { return { columns: 12, rows: 5, min_columns: 6, min_rows: 4 }; }
   static getStubConfig(hass: Hass) {
@@ -463,7 +481,9 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     const range = this.num('range');
     const unit = rangeEntity?.attributes.unit_of_measurement || 'km';
     const charge = chargeState(this.make, (key) => this.e(key)?.state, level, limit);
-    const isCharging = charge === 'charging';
+    const dataAge = carDataAge(this.data, this.config);
+    const stale = (dataAge ?? 0) >= STALE_DATA_MS;
+    const isCharging = charge === 'charging' && !stale;
     const statusState = this.e('status')?.state;
     const awake = stellantis ? true : statusState === 'on';
     const lockState = stellantis ? this.e('doors')?.state : this.e('lock')?.state;
@@ -484,8 +504,9 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       const sameDay = at.toDateString() === new Date().toDateString();
       bits.push(`as of ${new Intl.DateTimeFormat(this.data.locale?.language || undefined, sameDay ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(at)}`);
     }
+    if (stale) bits.push(`Last update ${ageText(dataAge!)}`);
     setText(n.status, bits.join(' · '));
-    n.card.classList.toggle('stale', this.staleSince < Infinity);
+    n.card.classList.toggle('stale', this.staleSince < Infinity || stale);
     setText(n.where, where === 'home' ? 'Home' : where === 'not_home' ? 'Away' : where ? where.replace(/_/g, ' ') : '');
     n.where.hidden = !where || where === 'unknown' || where === 'unavailable';
 
@@ -515,7 +536,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
     n.bar.setAttribute('aria-valuenow', String(Math.round(level ?? 0)));
     n.bar.setAttribute('aria-valuetext', level !== undefined ? `${Math.round(level)}%${limit !== undefined ? `, limit ${Math.round(limit)}%` : ''}` : 'Unknown');
 
-    setText(n.charge, this.chargeLine(charge, limit));
+    setText(n.charge, stale && charge === 'charging' ? 'Last reported charging' : this.chargeLine(charge, limit));
 
     const cabin = this.num('cabin');
     const outside = this.num('outside');
@@ -536,7 +557,7 @@ export class FlatwhiteTeslaCard extends HTMLElement {
       const lang = this.data?.locale?.language || undefined;
       const power = Number.isFinite(value) && value > 0 ? `${new Intl.NumberFormat(lang, { maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)} ${rate?.attributes.unit_of_measurement || 'kW'}` : '';
       const full = this.e('full')?.state;
-      const fullAt = full && !Number.isNaN(Date.parse(full)) ? fullTime(new Date(full), lang)
+      const fullAt = full && !Number.isNaN(Date.parse(full)) ? (Date.parse(full) > Date.now() ? fullTime(new Date(full), lang) : '')
         : full && /^\d{1,2}:\d{2}/.test(full) ? full.slice(0, 5) : '';
       return ['Charging', power, fullAt ? `full at ${fullAt}` : ''].filter(Boolean).join(' · ');
     }

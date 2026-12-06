@@ -24,7 +24,11 @@ export class EnergyFlow {
     const map = el('div', 'flow-map');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 360 300'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
-    for (const [key, d] of [['solar', 'M180 66 C180 78 180 85 180 96'], ['grid', 'M96 150 C112 150 113 150 126 150'], ['battery', 'M264 150 C248 150 247 150 234 150'], ['charger', 'M180 204 C180 215 180 222 180 234']]) {
+    const defs=document.createElementNS(svg.namespaceURI,'defs');
+    const marker=document.createElementNS(svg.namespaceURI,'marker');
+    for(const [name,value] of Object.entries({id:'energy-arrow',viewBox:'0 0 6 6',refX:'5',refY:'3',markerWidth:'5',markerHeight:'5',orient:'auto-start-reverse'}))marker.setAttribute(name,value);
+    const arrow=document.createElementNS(svg.namespaceURI,'path');arrow.setAttribute('d','M0 0 L6 3 L0 6');arrow.setAttribute('fill','context-stroke');marker.append(arrow);defs.append(marker);svg.append(defs);
+    for (const [key, d] of [['solar', 'M180 66 C180 78 180 85 180 96'], ['grid', 'M96 150 C112 150 113 150 126 150'], ['battery', 'M264 150 C248 150 247 150 234 150'], ['charger', 'M180 204 C180 215 180 222 180 234'], ['solarBattery', 'M206 46 C264 46 294 64 294 114']]) {
       const p = document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement; p.setAttribute('d', d); p.setAttribute('class', `flow-line ${key}`); svg.append(p); this.paths[key] = p;
     }
     map.append(svg);
@@ -61,11 +65,23 @@ export class EnergyFlow {
       if (key !== 'home') {
         const path = this.paths[key]; path.toggleAttribute('hidden', !show);
         path.classList.toggle('running', value !== undefined && Math.abs(value) > 10);
-        setAttr(path, 'data-direction', value !== undefined && value < 0 ? 'reverse' : 'forward');
+        const reverse=value !== undefined && value < 0;
+        setAttr(path, 'data-direction', reverse ? 'reverse' : 'forward');
+        setAttr(path, 'marker-start', reverse && Math.abs(value!)>10 ? 'url(#energy-arrow)' : 'none');
+        setAttr(path, 'marker-end', !reverse && value !== undefined && Math.abs(value)>10 ? 'url(#energy-arrow)' : 'none');
       }
       const entity = key === 'grid' ? config.power : key === 'home' ? undefined : key === 'battery' ? f?.battery : f?.[key];
       (node as HTMLButtonElement).disabled = !entity;
     }
+    // With no grid import, simultaneous solar generation and battery charging
+    // can be shown directly. With mixed supplies the routing is ambiguous.
+    const direct = live.grid !== undefined && live.grid <= 0 && live.solar !== undefined && live.solar > 10 && live.battery !== undefined && live.battery < -10;
+    this.paths.solarBattery.toggleAttribute('hidden', !direct);
+    this.paths.solarBattery.classList.toggle('running', direct);
+    this.paths.solarBattery.setAttribute('data-direction', 'forward');
+    this.paths.solarBattery.setAttribute('marker-end','url(#energy-arrow)');
+    if (direct && live.solar! <= -live.battery!) {this.paths.solar.classList.remove('running');this.paths.solar.setAttribute('marker-end','none');}
+    if (direct && live.solar! >= -live.battery!) {this.paths.battery.classList.remove('running');this.paths.battery.setAttribute('marker-start','none');}
     this.renderTotals();
   }
   private renderTotals() {
@@ -100,7 +116,7 @@ export class EnergyFlow {
     const names = rows.map(r => r[0]).join('\u0000');
     if (n.totals.dataset.rows !== names) { n.totals.dataset.rows = names; n.totals.replaceChildren(...rows.flatMap(([label]) => [el('dt', '', label), el('dd')])); }
     rows.forEach(([, value], i) => setText(n.totals.children[i * 2 + 1], value));
-    setText(n.note, entry.error ? `Couldn’t read the source totals: ${entry.error}` : entry.pending ? 'Reading energy sources…' : result && !result.aligned ? 'Waiting for matching source readings before calculating home consumption.' : sources.devices.length ? 'Device readings are part of home consumption, not added to it.' : 'Self-sufficiency estimates the share supplied without direct grid import.');
+    setText(n.note, entry.error ? `Couldn’t read the source totals: ${entry.error}` : entry.pending ? 'Reading energy sources…' : result && !result.aligned ? 'Waiting for matching source readings before calculating home consumption.' : result?.assumedSolarZero ? 'Solar before its first reading is treated as zero for this estimate.' : sources.devices.length ? 'Device readings are part of home consumption, not added to it.' : 'Self-sufficiency estimates the share supplied without direct grid import.');
     n.retry.hidden = !entry.error;
   }
   private async fetch(sources: EnergySources, key: string, from: number, to: number, generation: number) {

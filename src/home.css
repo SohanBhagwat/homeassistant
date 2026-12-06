@@ -515,3 +515,6 @@ main > :has(+ .dock) { margin-bottom: 30px; }
 .light-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 6px 10px; }
 .light-group-heading h3 { margin: 0; font-size: 15px; font-weight: 650; color: var(--muted); letter-spacing: -.01em; }
 .light-group-heading .room-toggle { width: 32px; height: 32px; }
+
+.card-room input[type=checkbox] { width:20px; height:20px; margin:6px; accent-color:var(--primary); }
+.card-grouping { min-height:44px; }
