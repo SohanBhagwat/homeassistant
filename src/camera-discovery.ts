@@ -19,6 +19,12 @@ export function normalizeCamera(hass: Hass | undefined, input: CameraConfig): Re
   return { ...input, entity, prefix, name: input.name || deviceInfo?.name_by_user || deviceInfo?.name || undefined, events: events.length ? events : undefined };
 }
 
+/** Per-camera override, legacy whole-card placement, entity area, then device area. */
+export function cameraRoom(hass: Hass | undefined, camera: CameraConfig, placement?: string): string {
+  const entry=camera.entity ? hass?.entities?.[camera.entity] : undefined;
+  return camera.room ?? placement ?? entry?.area_id ?? hass?.devices?.[entry?.device_id]?.area_id ?? '';
+}
+
 /** One preferred stream per device; cameras belonging to vacuum/printer cards stay there. */
 export function discoverCameras(hass: Hass, exclude: Iterable<string> = []): ResolvedCameraConfig[] {
   const reg = hass.entities ?? {}, ids = Object.keys(hass.states);

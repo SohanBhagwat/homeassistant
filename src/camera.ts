@@ -24,6 +24,8 @@ export interface CameraConfig {
   /** Tapo prefix, e.g. "garden" for switch.garden_privacy. Without it only the live view is shown. */
   prefix?: string;
   name?: string;
+  /** Home room/HA area ID; `none` keeps this camera on the overview only. */
+  room?: string;
   /** Binary sensors (motion, person, pet …) for the "Happening now" capsule and the status line. */
   events?: string[];
 }
