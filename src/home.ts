@@ -4,7 +4,8 @@ import { lens } from './lens';
 import {FlatwhiteCoffeeCard,type CoffeeConfig} from './coffee';
 import {FlatwhiteCameraCard,cameraEvents,type CameraConfig} from './camera';
 import {normalizeCamera,cameraRoom} from './camera-discovery';
-import {FlatwhiteTeslaCard,carGlance,hasCar,type TeslaConfig} from './tesla';
+import {energyChargers,carIdentity,wallboxReading} from './car-charger';
+import {FlatwhiteTeslaCard,carGlance,hasCar,carIds,carMake,type TeslaConfig} from './tesla';
 import {FlatwhiteVacuumCard} from './vacuum';
 import {FlatwhiteTvCard} from './tv';
 import {FlatwhiteDishwasherCard} from './dishwasher';
@@ -17,7 +18,7 @@ import {Lighting} from './light';
 import {FlatwhiteWeatherCard} from './weather';
 import {photo as photoUrl,bindPhoto,setPhotoBase} from './photos';
 import {discover,loadEnergy,type CarSelection} from './discover';
-import {FlatwhiteEnergyCard,type EnergyConfig} from './energy';import {energyActivity} from './energy-sources';import {ScrollGuard} from './scroll-guard';
+import {FlatwhiteEnergyCard,type EnergyConfig} from './energy';import {energyActivity,powerLabel} from './energy-sources';import {ScrollGuard} from './scroll-guard';
 /** Photo file and fallback icon for a speaker: homepod-mini.webp, sonos-one.webp, tv.webp, else speaker.webp. */
 function speakerKind(m:{entity:string;name:string}){const k=(m.entity+' '+m.name).toLowerCase();return k.includes('homepod')?{file:'homepod-mini.webp',glyph:'mdi:speaker'}:k.includes('sonos')?{file:'sonos-one.webp',glyph:'mdi:speaker'}:/(^|[^a-z])tv([^a-z]|$)/.test(k)?{file:'tv.webp',glyph:'mdi:television'}:{file:'speaker.webp',glyph:'mdi:speaker'};}
 /** Where each appliance card has its room page when neither the YAML nor discovery says. */
@@ -63,7 +64,7 @@ export class FlatwhiteHomeCard extends HTMLElement {
   private merge(user:HomeConfig=this.userConfig):HomeConfig{
     this.foundPlacement={};
     if(!this.data)return {...user};
-    if(user.discover===false&&!user.car)return {...user,camera:this.normalizeCameras(user.camera)};
+    if(user.discover===false&&!user.car)return this.withChargers({...user,camera:this.normalizeCameras(user.camera)},user);
     const discovered=discover(this.data,user.exclude,user.car);
     // An explicit car still needs its device's entities when general discovery is off.
     const found=user.discover===false?{tesla:discovered.tesla}:{...discovered};
@@ -89,12 +90,20 @@ export class FlatwhiteHomeCard extends HTMLElement {
       if(extra.length)merged.rooms=[...(merged.rooms||[]),...extra];
     }
     if(found.placement){const ids=new Set((merged.rooms||[]).map(r=>r.id));this.foundPlacement=Object.fromEntries(Object.entries(found.placement).filter(([,room])=>ids.has(room as string)));merged.placement={...this.foundPlacement,...user.placement};}
-    return merged;
+    return this.withChargers(merged,user);
+  }
+  private withChargers(merged:HomeConfig,user:HomeConfig){
+    if(!merged.tesla||!this.data)return merged;
+    const base=merged.tesla;
+    const vehicles=(base.vehicles?.length?base.vehicles:[base]).map(v=>({...v,charger:(v.device?user.car?.chargers?.[v.device]:undefined)??(v.device===user.car?.device?user.car?.charger:undefined)??v.charger}));
+    const chargerContext={candidates:energyChargers(this.data,merged.energy?.flow?.charger,merged.energy?.sources,user.exclude),cars:vehicles.map(v=>{const ids=carIds(v);return {key:carIdentity(v),make:carMake(v),plugged:ids.plugged,charging:ids.charging,charger:v.charger};})};
+    const selected=vehicles.find(v=>carIdentity(v)===carIdentity(base))||base;
+    return {...merged,tesla:{...selected,chargerContext,...(base.vehicles?{vehicles}:{})}};
   }
   private normalizeCameras(value?:CameraConfig|CameraConfig[]){if(!value||!this.data)return value;const configs=Array.isArray(value)?value:[value];return configs.map(c=>normalizeCamera(this.data!,c));}
   private cameraConfigs(){return this.config.camera?(Array.isArray(this.config.camera)?this.config.camera:[this.config.camera]):[];}
   private roomCameras(){return this.cameraConfigs().filter(c=>this.room==='home'||cameraRoom(this.data,c,this.live().placement?.camera)===this.room);}
-  private carConfig(){const base=this.config.tesla;const selected=base?.vehicles?.find(v=>(v.device||v.prefix||v.entities?.level||v.entities?.range)===this.selectedCar);return selected?{...selected,vehicles:base?.vehicles}:base;}
+  private carConfig(){const base=this.config.tesla;const selected=base?.vehicles?.find(v=>(v.device||v.prefix||v.entities?.level||v.entities?.range)===this.selectedCar);return selected?{...selected,vehicles:base?.vehicles,chargerContext:base?.chargerContext}:base;}
   connectedCallback(){this.scrollGuard.start();if(!this.session&&this.data){this.restoreSession();if(this.session)this.config=this.resolve(this.live())}this.build();this.update();if(!this.clock)this.clock=setInterval(()=>{this.update();this.lighting?.rest();},15000);}
   disconnectedCallback(){this.scrollGuard.stop();if(this.clock)clearInterval(this.clock);this.clock=undefined;this.lighting?.destroy();this.lighting=undefined;}
   getCardSize(){return 16;}getGridOptions(){return {columns:36,rows:14};}
@@ -148,7 +157,7 @@ export class FlatwhiteHomeCard extends HTMLElement {
     });
   }
   /** Live activities: one glass capsule per thing that is happening right now. */
-  private activities(){type Act={key:string;tone:string;icon?:string;image?:string;title:string;detail:string;target?:string;control?:{glyph:string;label:string;run:()=>void}};const list:Act[]=[];const st=(id?:string)=>id?this.entity(id)?.state:undefined;
+  private activities(){type Act={key:string;tone:string;icon?:string;image?:string;title:string;detail:string;target?:string;control?:{glyph:string;label:string;run:()=>void}};const list:Act[]=[];const carWallbox=this.data?wallboxReading(this.data,this.carConfig()):undefined;const st=(id?:string)=>id?this.entity(id)?.state:undefined;
     const lights=(this.config.lights||[]).filter(l=>st(l.entity)==='on');if(lights.length){const armed=Date.now()-this.armedAll<4000;list.push({key:'lights',tone:'amber',icon:'mdi:lightbulb-on',title:`${lights.length} ${lights.length===1?'light':'lights'} on`,detail:armed?'Tap again to turn all off':lights.map(l=>l.name).slice(0,2).join(', ')+(lights.length>2?` +${lights.length-2}`:''),control:{glyph:armed?'mdi:check':'mdi:power',label:armed?'Confirm: turn all lights off':'Turn all lights off',run:()=>{if(Date.now()-this.armedAll>4000){this.armedAll=Date.now();this.actSig='';this.update();setTimeout(()=>{this.actSig='';this.update();},4100);return;}this.armedAll=0;for(const l of lights)void this.run(l.entity,()=>this.data!.callService(l.entity.split('.')[0],'turn_off',{entity_id:l.entity}));}}});}
     for(const m of this.config.media||[]){const e=this.entity(m.entity);if(e?.state!=='playing'||/tv/i.test(m.entity))continue;list.push({key:'media-'+m.entity,tone:'media',image:e.attributes.entity_picture,icon:'mdi:music',title:e.attributes.media_title||'Playing',detail:[e.attributes.media_artist,m.name].filter(Boolean).join(' · '),target:'.media-card',control:{glyph:'mdi:pause',label:`Pause ${m.name}`,run:()=>void this.run(m.entity,()=>this.data!.callService('media_player','media_pause',{entity_id:m.entity}))}});break;}
     const tv=this.tvEntity();const tvs=this.entity(tv);if(tvs&&!['off','unavailable','unknown','standby'].includes(tvs.state))list.push({key:'tv',tone:'indigo',icon:'mdi:television',title:'TV on',detail:tvs.attributes.media_title||tvs.attributes.source||'',target:'flatwhite-tv-card'});
@@ -157,8 +166,8 @@ export class FlatwhiteHomeCard extends HTMLElement {
     {const pp=this.config.printer?.prefix;const ps=pp?st(`sensor.${pp}_print_status`):undefined;if(pp&&(ps==='running'||ps==='pause'||ps==='prepare')){const pr=Number(st(`sensor.${pp}_print_progress`));const h=Number(st(`sensor.${pp}_remaining_time`));const mins=Number.isFinite(h)?Math.round(h*60):NaN;list.push({key:'print',tone:'teal',icon:'mdi:printer-3d-nozzle',title:ps==='pause'?'Print paused':ps==='prepare'?'Print starting':Number.isFinite(mins)&&mins>0?`${mins>=60?`${Math.floor(mins/60)}h ${mins%60}m`:`${mins} min`} left`:'Printing',detail:['3D printer',Number.isFinite(pr)?`${Math.round(pr)}%`:''].filter(Boolean).join(' · '),target:'flatwhite-printer-card'});}}
     const vac=this.entity(this.config.vacuum);if(vac&&['cleaning','returning','paused','error'].includes(vac.state)){const obj=this.config.vacuum!.split('.')[1];const room=st(`sensor.${obj}_current_room`);list.push({key:'vac',tone:vac.state==='error'?'red':'teal',icon:'mdi:robot-vacuum',title:vac.state==='cleaning'?'Vacuum cleaning':vac.state==='returning'?'Vacuum heading home':vac.state==='paused'?'Vacuum paused':'Vacuum needs help',detail:validState(room)?room!:'Robot vacuum',target:'flatwhite-vacuum-card'});}
     const coffee=this.entity(this.config.coffee?.entity);if(coffee?.state==='on')list.push({key:'coffee',tone:'crema',icon:'mdi:coffee',title:'Linea Micra on',detail:'Coffee machine',target:'flatwhite-coffee-card'});
-    if(this.config.energy&&this.data)for(const item of energyActivity(this.data,this.config.energy))list.push({...item,key:`energy-${item.key}`,target:'flatwhite-energy-card'});
-    if(this.data)for(const cam of this.cameraConfigs()){const ev=cameraEvents(this.data,cam);if(ev)list.push({key:`camera:${cam.entity}`,tone:'amber',icon:'mdi:cctv',title:`${ev} detected`,detail:cam.name||'Camera',target:'flatwhite-camera-card'});}if(hasCar(this.config.tesla)&&this.data){const car=carGlance(this.data,this.carConfig());const lvl=car.level??NaN;if(car.charging)list.push({key:'tesla',tone:'green',icon:'mdi:ev-station',title:`Charging${Number.isFinite(lvl)?` · ${Math.round(lvl)}%`:''}`,detail:car.name,target:'flatwhite-tesla-card'});else if(Number.isFinite(lvl)&&lvl<=20)list.push({key:'tesla',tone:'red',icon:'mdi:battery-alert-variant-outline',title:`Battery ${Math.round(lvl)}%`,detail:car.name,target:'flatwhite-tesla-card'});}
+    if(this.config.energy&&this.data)for(const item of energyActivity(this.data,this.config.energy))if(!(item.key==='charger'&&carWallbox?.active&&carWallbox.entity===this.config.energy.flow?.charger))list.push({...item,key:`energy-${item.key}`,target:'flatwhite-energy-card'});
+    if(this.data)for(const cam of this.cameraConfigs()){const ev=cameraEvents(this.data,cam);if(ev)list.push({key:`camera:${cam.entity}`,tone:'amber',icon:'mdi:cctv',title:`${ev} detected`,detail:cam.name||'Camera',target:'flatwhite-camera-card'});}if(hasCar(this.config.tesla)&&this.data){const car=carGlance(this.data,this.carConfig());const lvl=car.level??NaN;if(car.charging)list.push({key:'tesla',tone:'green',icon:'mdi:ev-station',title:`Charging${carWallbox?.active?` · ${powerLabel(carWallbox.power,this.data.locale?.language)} (wallbox)`:Number.isFinite(lvl)?` · ${Math.round(lvl)}%`:''}`,detail:car.name,target:'flatwhite-tesla-card'});else if(Number.isFinite(lvl)&&lvl<=20)list.push({key:'tesla',tone:'red',icon:'mdi:battery-alert-variant-outline',title:`Battery ${Math.round(lvl)}%`,detail:car.name,target:'flatwhite-tesla-card'});}
     return list;}
   private renderActivities(){const host=this.nodes.activities;if(!host)return;const list=this.room==='home'?this.activities():[];const sig=JSON.stringify(list.map(a=>[a.key,a.title,a.detail,a.image,a.control?.glyph]));if(sig===this.actSig)return;this.actSig=sig;
     const prev=new Set([...host.children].map(c=>(c as HTMLElement).dataset.key));host.replaceChildren(...list.map(a=>{const item=el('div',`activity tone-${a.tone}`);item.dataset.key=a.key;const main=el('button','activity-main');main.type='button';const badge=el('span','activity-icon');if(a.image){const img=el('img');img.alt='';img.src=a.image;badge.append(img);badge.classList.add('art');}else badge.append(icon(a.icon||'mdi:circle'));const text=el('span','activity-text');text.append(el('span','activity-title',a.title),el('span','activity-detail',a.detail));main.append(badge,text);main.addEventListener('click',()=>{if(a.key.startsWith('camera:'))this.cameraCard?.selectEntity(a.key.slice(7));if(a.target)this.scrollGuard.ownScroll(()=>this.root.querySelector(a.target!)?.scrollIntoView({behavior:'smooth',block:'center'}));});item.append(main);if(a.control){const c=button(a.control.label,a.control.glyph,a.control.run,'activity-control');item.append(c);}

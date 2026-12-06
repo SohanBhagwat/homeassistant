@@ -281,6 +281,32 @@ This works with Stellantis Vehicles and the supported Tesla integrations. The cu
 Leave out `car` to open the first discovered car, with the other cars available in the tabs. A single discovered car has no switcher. An explicit `tesla: { prefix: … }` configuration continues to show one car. Each dashboard can choose its own initial car. If an integration uses a VIN as the default device name, the model is shown instead; a name you set in Home Assistant is always respected. Expired charging finish times are hidden. When HA reports telemetry timestamps at least an hour old, the card shows their age and labels charging as last reported. These timestamps reflect receipt by HA, so upstream integrations may still cache older data.
 
 
+### Live wallbox status
+
+A wallbox power sensor can keep charging visible while the car’s own telemetry is old. The card adds **Charging · 10.2 kW (wallbox)** without changing the car’s battery, range, finish estimate or data age. The charging capsule and animation also follow the matched wallbox. More than 100 W is treated as charging; standby/zero is not. Car controls still send commands to the car, not the wallbox.
+
+For shared charging, Flatwhite uses `energy.flow.charger` or a clearly identified EV device from Energy settings with an available W/kW power sensor. Automatic matching requires exactly one car reporting connected, every other car reporting disconnected, and one unassigned wallbox. Unknown connection states, two connected cars or multiple wallboxes are left unassociated. Stale connection reports can therefore require an explicit choice.
+
+To bind a wallbox to one car, independently of tab selection:
+
+```yaml
+car:
+  device: YOUR_HOME_ASSISTANT_DEVICE_ID
+  charger: sensor.wallbox_power
+```
+
+For separate wallboxes per car, keep `device` as the initial car and use:
+
+```yaml
+car:
+  device: FIRST_CAR_DEVICE_ID
+  chargers:
+    FIRST_CAR_DEVICE_ID: sensor.driveway_wallbox_power
+    SECOND_CAR_DEVICE_ID: sensor.garage_wallbox_power
+```
+
+A wallbox explicitly assigned to a car is reserved for it; assigning the same sensor to two cars is ambiguous and displays neither association. For a standalone car card, `charger: sensor.wallbox_power` is also supported. Unavailable/offline or non-power sensors fall back to the existing car-only display. Power follows the wallbox entity’s availability; an unchanged reading is not rejected merely because [HA’s `last_updated` timestamp stays unchanged](https://www.home-assistant.io/docs/configuration/state_object/). It never refreshes the car’s telemetry age.
+
 ### Multiple cameras
 
 All discovered camera devices appear in tabs, with horizontal swipes over the live view to switch. Only the visible camera streams. To select cameras explicitly, use a list; choose `camera_layout: grid` to display them together, with each stream paused offscreen:
@@ -328,8 +354,11 @@ Schema and sign conventions were checked against [Home Assistant’s Energy type
 ```bash
 bun install
 bun run check   # type-check
+bun run test    # unit/DOM tests with the required timezone
 bun run build   # dist/flatwhite-home.js
 ```
+
+The [Chromium harness](tools/e2e/README.md) exercises the built bundle. After publishing, [verify the HACS, npm and CDN downloads](tools/release/README.md) against that build.
 
 Everything is plain web components with shadow DOM. There's no framework, and the only runtime dependency is Home Assistant itself. The shared glass material lives in `src/glass.css`, and the moving light in `src/light.ts`.
 

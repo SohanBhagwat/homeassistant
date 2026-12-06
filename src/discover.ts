@@ -14,7 +14,7 @@ export interface Light {entity:string;name:string;room:string;icon?:string;door?
 export interface Media {entity:string;name:string;room:string;}
 type Card='tv'|'coffee'|'dishwasher'|'vacuum'|'tesla'|'printer'|'network'|'energy'|'camera';
 /** Select exactly one Home Assistant car device; an unmatched selection never falls back to another car. */
-export interface CarSelection {device:string;}
+export interface CarSelection {device:string;charger?:string;chargers?:Record<string,string>;}
 export interface Discovered {
   weather?:string;coffee?:{entity:string};rooms?:Room[];lights?:Light[];media?:Media[];tv?:string;
   tesla?:TeslaConfig;vacuum?:string;printer?:{prefix:string;name?:string};dishwasher?:string;
