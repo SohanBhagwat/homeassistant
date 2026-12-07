@@ -158,6 +158,7 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | Rooms | Your **areas** (in floor order when you use floors). Only areas with something to show get a page. |
 | Lights | Every light that has an area, named without the room ("Living room Sofa lamp" becomes "Sofa lamp"). Hidden lights and light groups are skipped. |
 | Listening and TV | Media players that have an area. One that reports itself as a TV gets the TV card. |
+| Climate | Air conditioners and heat pumps (`climate.*`) that have an area. Devices with a target range get separate heating and cooling setpoints. Each room's temperature comes from a temperature sensor in that area, else from the air conditioner there. |
 | Weather | Your forecast (`weather.forecast_home`, or the first weather entity). |
 | Coffee | The La Marzocco integration's main switch. |
 | Car | Tesla Fleet, Teslemetry or Tessie (any `sensor.…_battery_range`), or Stellantis Vehicles (matched by translation key, so any language). |
@@ -211,6 +212,10 @@ rooms:                          # ids are your area ids, so lights it finds land
 lights:
   - { entity: light.sofa_lamp, name: Sofa lamp, room: living_room, icon: mdi:floor-lamp-outline }
   - { entity: light.wardrobe, name: Wardrobe, room: hallway, door: binary_sensor.wardrobe_door }   # optional door sensor on the tile
+climate:                        # air conditioners: power, Heat / Cool / Auto and the target
+  - { entity: climate.bedroom_ac, name: AC, room: bedroom }
+temperatures:                   # a thermometer per room, shown in Rooms and on the room page
+  bedroom: sensor.bedroom_temperature
 lights_grouping: room           # overview Lights card: a heading and an all on / off button per room
 media:
   - { entity: media_player.sonos_one, name: Sonos One, room: living_room }

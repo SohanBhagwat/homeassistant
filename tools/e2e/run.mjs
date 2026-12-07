@@ -44,6 +44,64 @@ async function reveal(page, locator) {
   await poll(() => locator.evaluate(e => { const r = e.getBoundingClientRect(); return r.top < innerHeight && r.bottom > 0; }), Boolean, 'Card scrolls into viewport');
 }
 
+async function climateScenario(name, options) {
+  const context = await browser.newContext(options);
+  try {
+    const page = await context.newPage();
+    await page.goto(server.url + '/?climate=1&nolens=1' + bundleQuery);
+    await page.waitForFunction(() => window.harness?.ready);
+    const home = page.locator('flatwhite-home-card');
+    const ac = home.locator('[data-entity="climate.living_ac"]');
+    const pump = home.locator('[data-entity="climate.kitchen_pump"]');
+    await reveal(page, pump);
+    assert.equal(await pump.getByRole('button', {name:'Auto'}).getAttribute('aria-pressed'), 'true');
+    const heatUp = 'button[aria-label="Raise Heat pump heating target"]';
+    const coolDown = 'button[aria-label="Lower Heat pump cooling target"]';
+    assert(await pump.locator(heatUp).isVisible());
+    assert(await pump.locator(coolDown).isVisible());
+    // Exercise two taps in the same debounce window regardless of runner speed.
+    await pump.evaluate((tile, selectors) => {
+      for (const selector of selectors) tile.querySelector(selector).click();
+    }, [heatUp, coolDown]);
+    const rangeCall = await poll(
+      async () => (await callLog(page)).filter(call => call.service === 'set_temperature'),
+      calls => calls.length > 0, 'Expected one batched range change',
+    );
+    assert.deepEqual(rangeCall, [{domain:'climate', service:'set_temperature', data:{
+      entity_id:'climate.kitchen_pump', target_temp_low:19.5, target_temp_high:23.5,
+    }}]);
+
+    await clear(page);
+    await reveal(page, ac);
+    // Navigate in the same frame as the taps, before the debounce can elapse.
+    await page.evaluate(() => {
+      const root = harness.card.shadowRoot;
+      const raise = root.querySelector('[data-entity="climate.living_ac"] button[aria-label="Raise AC temperature"]');
+      raise.click();
+      raise.click();
+      [...root.querySelectorAll('.dock button')].find(button => button.textContent.includes('Living room')).click();
+    });
+    await text(ac.locator('.climate-target-value').first(), '23°');
+    const singleCall = await poll(
+      async () => (await callLog(page)).filter(call => call.service === 'set_temperature'),
+      calls => calls.length > 0, 'Expected the setpoint after room navigation',
+    );
+    assert.deepEqual(singleCall, [{domain:'climate', service:'set_temperature', data:{
+      entity_id:'climate.living_ac', temperature:23,
+    }}]);
+    await reveal(page, ac);
+    await ac.getByRole('button', {name:'Turn AC off'}).click();
+    await poll(async () => (await callLog(page)).find(call => call.service === 'set_hvac_mode'),
+      Boolean, 'Expected power to fall back to HVAC off');
+    assert.deepEqual((await callLog(page)).at(-1).data, {entity_id:'climate.living_ac', hvac_mode:'off'});
+    report.scenarios.push({name, result:'passed', checks:[
+      'paired Auto setpoints', 'batched setpoint survives room navigation', 'power fallback for mode-only devices',
+    ]});
+  } finally {
+    await context.close();
+  }
+}
+
 async function functional(name, options) {
   const context = await browser.newContext({ ...options, timezoneId: 'Europe/Dublin', locale: 'en-IE' });
   const page = await context.newPage();
@@ -406,6 +464,8 @@ try {
     await feedbackScenario('android',devices['Pixel 10 Pro']);
     await energyScenario('desktop',{viewport:{width:1280,height:900}});
     await energyScenario('android',devices['Pixel 10 Pro']);
+    await climateScenario('desktop-climate', {viewport:{width:1280,height:900}});
+    await climateScenario('android-climate', devices['Pixel 10 Pro']);
     await energyScenario('compact-dark',{viewport:{width:320,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
   }
   if (!process.argv.includes('--functional-only')) for (const churn of [0, 20]) for (const nolens of [false, true]) await performance(churn, nolens);

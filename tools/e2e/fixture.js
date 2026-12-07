@@ -16,6 +16,18 @@ function add(id, state, attributes = {}, registry = {}) {
 for (let i = 0; i < 8; i++) add(`light.lamp_${i}`, i % 2 ? 'off' : 'on', { friendly_name: `Lamp ${i}`, brightness: 180, supported_color_modes: ['brightness'] }, { platform: 'hue', area_id: ['living', 'kitchen', 'garage'][i % 3] });
 for (let i = 0; i < 2; i++) add(`media_player.tv_${i}`, 'off', { friendly_name: `TV ${i}`, device_class: 'tv', supported_features: 0 }, { platform: 'test', area_id: 'living' });
 for (let i = 0; i < 40; i++) add(`sensor.unrelated_${i}`, '0');
+if (params.has('climate')) {
+  const limits = {min_temp: 16, max_temp: 30, target_temp_step: 0.5};
+  add('climate.living_ac', 'heat', {
+    ...limits, friendly_name: 'Living room AC', hvac_modes: ['off', 'heat', 'cool'],
+    supported_features: 1, temperature: 22, current_temperature: 20,
+  }, {area_id: 'living'});
+  add('climate.kitchen_pump', 'heat_cool', {
+    ...limits, friendly_name: 'Kitchen heat pump', hvac_modes: ['off', 'heat_cool'],
+    supported_features: 2, target_temp_low: 19, target_temp_high: 24,
+  }, {area_id: 'kitchen'});
+}
+
 if (params.get('extra') === '1') {
   const carRows = [
     ['sensor', 'batterie', 'battery', '64', { unit_of_measurement: '%' }],
@@ -104,7 +116,12 @@ const hass = {
           const m = /button\.(vr[34])_(.+)/.exec(id);
           const effect = { entriegeln: ['turen', 'on'], verriegeln: ['turen', 'off'], klima_start: ['vorklimatisierung', 'on'], klima_stopp: ['vorklimatisierung', 'off'], laden_start: ['ladt', 'on'], laden_stopp: ['ladt', 'off'], limit_an: ['ladelimit', 'on'], limit_aus: ['ladelimit', 'off'] }[m?.[2]];
           if (effect) patch(`binary_sensor.${m[1]}_${effect[0]}`, effect[1]);
-        } else if (domain === 'select') patch(id, data.option);
+        } else if (domain === 'climate' && service === 'set_temperature') {
+          const {entity_id, ...targets} = data;
+          states[id] = {...states[id], attributes: {...states[id].attributes, ...targets}};
+          publish();
+        } else if (domain === 'climate' && service === 'set_hvac_mode') patch(id, data.hvac_mode);
+        else if (domain === 'select') patch(id, data.option);
         else if (service === 'turn_on' || service === 'turn_off') patch(id, service === 'turn_on' ? 'on' : 'off');
       }
     }, 350);
