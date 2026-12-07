@@ -53,12 +53,16 @@ async function climateScenario(name, options) {
     const home = page.locator('flatwhite-home-card');
     const ac = home.locator('[data-entity="climate.living_ac"]');
     const pump = home.locator('[data-entity="climate.kitchen_pump"]');
-    const heatUp = pump.getByRole('button', {name:'Raise heat pump heating target'});
-    const coolDown = pump.getByRole('button', {name:'Lower heat pump cooling target'});
     await reveal(page, pump);
     assert.equal(await pump.getByRole('button', {name:'Auto'}).getAttribute('aria-pressed'), 'true');
-    await heatUp.click();
-    await coolDown.click();
+    const heatUp = 'button[aria-label="Raise Heat pump heating target"]';
+    const coolDown = 'button[aria-label="Lower Heat pump cooling target"]';
+    assert(await pump.locator(heatUp).isVisible());
+    assert(await pump.locator(coolDown).isVisible());
+    // Exercise two taps in the same debounce window regardless of runner speed.
+    await pump.evaluate((tile, selectors) => {
+      for (const selector of selectors) tile.querySelector(selector).click();
+    }, [heatUp, coolDown]);
     const rangeCall = await poll(
       async () => (await callLog(page)).filter(call => call.service === 'set_temperature'),
       calls => calls.length > 0, 'Expected one batched range change',
@@ -69,11 +73,12 @@ async function climateScenario(name, options) {
 
     await clear(page);
     await reveal(page, ac);
-    await ac.getByRole('button', {name:'Raise AC temperature'}).click();
-    // Navigate in the same frame as the next tap, before the debounce can elapse.
+    // Navigate in the same frame as the taps, before the debounce can elapse.
     await page.evaluate(() => {
       const root = harness.card.shadowRoot;
-      root.querySelector('[data-entity="climate.living_ac"] button[aria-label="Raise AC temperature"]').click();
+      const raise = root.querySelector('[data-entity="climate.living_ac"] button[aria-label="Raise AC temperature"]');
+      raise.click();
+      raise.click();
       [...root.querySelectorAll('.dock button')].find(button => button.textContent.includes('Living room')).click();
     });
     await text(ac.locator('.climate-target-value').first(), '23°');
