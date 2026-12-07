@@ -82,3 +82,10 @@ export function bindPhoto(img: HTMLImageElement, url: string, fallback?: HTMLEle
     else if (img.getAttribute('src') !== url) img.src = url;
   });
 }
+
+/** Like bindPhoto, for the first of several photos that exists (a model's own photo, then a generic one). */
+export function bindFirstPhoto(img: HTMLImageElement, urls: string[], fallback?: HTMLElement) {
+  const known = urls.find((u) => knownRatio(u));
+  bindPhoto(img, known || urls[urls.length - 1], fallback);
+  void (async () => { for (const u of urls) { if (await hasPhoto(u)) { if (img.dataset.photo !== u) { delete img.dataset.photo; bindPhoto(img, u, fallback); } return; } } })();
+}
