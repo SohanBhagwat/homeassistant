@@ -53,41 +53,46 @@ export class EnergyFlow {
     const sig = JSON.stringify(config.sources);
     if (sig !== this.signature) { this.signature = sig; this.generation++; this.cache.clear(); }
     const live = liveEnergy(hass, config), s = config.sources, f = config.flow;
-    // No live power sensor at all: the diagram would only say "Unavailable", so show just the period totals.
+    const chargeSource = f?.battery_charge_source;
+    // Auto only draws direct charging when the grid is not importing. An explicit
+    // solar installation can also use its solar power while the house imports.
+    const routeSolar = chargeSource === 'solar' || (chargeSource !== 'grid' && live.grid !== undefined && live.grid <= 0);
+    const solarToBattery = routeSolar && live.solar !== undefined && live.solar > 10 &&
+      live.battery !== undefined && live.battery < -10 ? Math.min(live.solar, -live.battery) : 0;
+    this.renderPath('solarBattery', solarToBattery, solarToBattery > 0);
     let anyLive = false;
     setText(this.nodes.status, hass.connection?.connected === false ? 'Offline' : 'Live readings');
     for (const key of ['solar', 'grid', 'home', 'battery', 'charger'] as const) {
       const show = key === 'home' || key === 'grid' || key === 'solar' && !!(s?.solar.length || f?.solar) || key === 'battery' && !!(s?.charge.length || s?.discharge.length || f?.battery || f?.battery_level) || key === 'charger' && !!f?.charger;
       const node = this.nodes[key]; node.hidden = !show;
-      if (show && live[key] !== undefined) anyLive = true;
       const value = live[key];
+      if (show && (value !== undefined || key === 'battery' && live.level !== undefined)) anyLive = true;
       setText(node.querySelector('.flow-value')!, powerLabel(value, hass.locale?.language));
       let direction = '';
       if(key==='battery'){const state=value===undefined?'':value < -10?'Charging':value > 10?'Discharging':'Idle';direction=[state,live.level!==undefined?`${Math.round(live.level)}%`:''].filter(Boolean).join(' · ');}
       else if(key==='grid'&&value!==undefined)direction=value < -10?'Exporting':value > 10?'Importing':'Idle';
       setText(node.querySelector('.flow-direction')!, direction);
       if (key !== 'home') {
-        const path = this.paths[key]; path.toggleAttribute('hidden', !show);
-        path.classList.toggle('running', value !== undefined && Math.abs(value) > 10);
-        const reverse=value !== undefined && value < 0;
-        setAttr(path, 'data-direction', reverse ? 'reverse' : 'forward');
-        setAttr(path, 'marker-start', reverse && Math.abs(value!)>10 ? 'url(#energy-arrow)' : 'none');
-        setAttr(path, 'marker-end', !reverse && value !== undefined && Math.abs(value)>10 ? 'url(#energy-arrow)' : 'none');
+        let routed = value;
+        if (value !== undefined && key === 'solar') routed = value - solarToBattery;
+        if (value !== undefined && key === 'battery') routed = value + solarToBattery;
+        this.renderPath(key, routed, show, value);
       }
       const entity = key === 'grid' ? config.power : key === 'home' ? undefined : key === 'battery' ? f?.battery : f?.[key];
       (node as HTMLButtonElement).disabled = !entity;
     }
     this.nodes.head.hidden = this.nodes.map.hidden = !anyLive;
-    // With no grid import, simultaneous solar generation and battery charging
-    // can be shown directly. With mixed supplies the routing is ambiguous.
-    const direct = live.grid !== undefined && live.grid <= 0 && live.solar !== undefined && live.solar > 10 && live.battery !== undefined && live.battery < -10;
-    this.paths.solarBattery.toggleAttribute('hidden', !direct);
-    this.paths.solarBattery.classList.toggle('running', direct);
-    this.paths.solarBattery.setAttribute('data-direction', 'forward');
-    this.paths.solarBattery.setAttribute('marker-end','url(#energy-arrow)');
-    if (direct && live.solar! <= -live.battery!) {this.paths.solar.classList.remove('running');this.paths.solar.setAttribute('marker-end','none');}
-    if (direct && live.solar! >= -live.battery!) {this.paths.battery.classList.remove('running');this.paths.battery.setAttribute('marker-start','none');}
     this.renderTotals();
+  }
+  private renderPath(key: string, value: number | undefined, show: boolean, direction = value) {
+    const path = this.paths[key];
+    const running = show && value !== undefined && Math.abs(value) > 10;
+    const reverse = direction !== undefined && direction < 0;
+    path.toggleAttribute('hidden', !show);
+    path.classList.toggle('running', running);
+    setAttr(path, 'data-direction', reverse ? 'reverse' : 'forward');
+    setAttr(path, 'marker-start', running && reverse ? 'url(#energy-arrow)' : 'none');
+    setAttr(path, 'marker-end', running && !reverse ? 'url(#energy-arrow)' : 'none');
   }
   private renderTotals() {
     const hass = this.hass, sources = this.config.sources;
@@ -115,9 +120,12 @@ export class EnergyFlow {
       if (sources.discharge.length) rows.push(['Battery discharged', energy(result.discharge)]);
       if (sources.charge.length) rows.push(['Battery charged', energy(result.charge)]);
       rows.push(['Self-sufficiency (estimated)', result.sufficiency === undefined ? 'Not available' : `${Math.round(result.sufficiency)}%`]);
-      // Energy settings without a device name list the statistic id; the entity's own name reads better.
-      const named = (n: string) => String(hass.states[n]?.attributes.friendly_name || n);
-      rows.push(...result.devices.map(d => [named(d.name), energy(d.value)] as [string, string]));
+      for (const device of result.devices) {
+        const name = device.name === device.statistic
+          ? hass.states[device.statistic]?.attributes.friendly_name || device.name
+          : device.name;
+        rows.push([name, energy(device.value)]);
+      }
     }
     // Keep the definition rows and values stable while unrelated HA states churn.
     const names = rows.map(r => r[0]).join('\u0000');
