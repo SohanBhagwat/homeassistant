@@ -468,8 +468,35 @@ describe('Appliance cards: an identical update changes no DOM node', async () =>
 });
 
 describe('bindPhoto', async () => {
-  const { bindPhoto } = await import('../src/photos');
+  const { bindFirstPhoto, bindPhoto } = await import('../src/photos');
   const remember = (ratios: Record<string, number>) => localStorage.setItem('flatwhite-photo-ratios', JSON.stringify(ratios));
+  test('tries model photos first and ignores results from an older binding', async () => {
+    const original = globalThis.Image;
+    const pending = new Map<string, Probe>();
+    class Probe {
+      onload?: () => void;
+      onerror?: () => void;
+      set src(url: string) { pending.set(url, this); }
+    }
+    globalThis.Image = Probe as unknown as typeof Image;
+    try {
+      remember({});
+      const img = document.createElement('img'), fallback = document.createElement('span');
+      bindFirstPhoto(img, ['/p/model.webp', '/p/generic.webp'], fallback);
+      expect(pending.has('/p/generic.webp')).toBe(false);
+      pending.get('/p/model.webp')!.onerror!();
+      await settle();
+      expect(fallback.hidden).toBe(false);
+      expect(pending.has('/p/generic.webp')).toBe(true);
+      bindFirstPhoto(img, ['/p/other.webp'], fallback);
+      pending.get('/p/other.webp')!.onload!();
+      await settle();
+      pending.get('/p/generic.webp')!.onload!();
+      await settle();
+      expect(img.getAttribute('src')).toBe('/p/other.webp');
+      expect(fallback.hidden).toBe(true);
+    } finally { globalThis.Image = original; }
+  });
   test("a photo seen before takes its box at once, so loading it can't change the card's height", () => {
     remember({ '/p/car.webp': 2.5 });
     const img = document.createElement('img'), fallback = document.createElement('span');
