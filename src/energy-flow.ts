@@ -43,6 +43,7 @@ export class EnergyFlow {
     this.nodes.note.setAttribute('aria-live', 'polite');
     this.nodes.retry = el('button', 'retry', 'Try again'); (this.nodes.retry as HTMLButtonElement).type = 'button'; this.nodes.retry.hidden = true;
     this.nodes.retry.addEventListener('click', () => { this.cache.delete(`${this.from}-${this.to}`); this.renderTotals(); });
+    this.nodes.head = head; this.nodes.map = map;
     this.element.append(head, map, this.nodes.period, this.nodes.totals, this.nodes.note, this.nodes.retry);
   }
   destroy() { this.generation++; this.cache.clear(); this.observer?.disconnect();this.observer=undefined;document.removeEventListener('visibilitychange',this.visibility);this.listening=false; }
@@ -59,11 +60,13 @@ export class EnergyFlow {
     const solarToBattery = routeSolar && live.solar !== undefined && live.solar > 10 &&
       live.battery !== undefined && live.battery < -10 ? Math.min(live.solar, -live.battery) : 0;
     this.renderPath('solarBattery', solarToBattery, solarToBattery > 0);
+    let anyLive = false;
     setText(this.nodes.status, hass.connection?.connected === false ? 'Offline' : 'Live readings');
     for (const key of ['solar', 'grid', 'home', 'battery', 'charger'] as const) {
       const show = key === 'home' || key === 'grid' || key === 'solar' && !!(s?.solar.length || f?.solar) || key === 'battery' && !!(s?.charge.length || s?.discharge.length || f?.battery || f?.battery_level) || key === 'charger' && !!f?.charger;
       const node = this.nodes[key]; node.hidden = !show;
       const value = live[key];
+      if (show && (value !== undefined || key === 'battery' && live.level !== undefined)) anyLive = true;
       setText(node.querySelector('.flow-value')!, powerLabel(value, hass.locale?.language));
       let direction = '';
       if(key==='battery'){const state=value===undefined?'':value < -10?'Charging':value > 10?'Discharging':'Idle';direction=[state,live.level!==undefined?`${Math.round(live.level)}%`:''].filter(Boolean).join(' · ');}
@@ -78,6 +81,7 @@ export class EnergyFlow {
       const entity = key === 'grid' ? config.power : key === 'home' ? undefined : key === 'battery' ? f?.battery : f?.[key];
       (node as HTMLButtonElement).disabled = !entity;
     }
+    this.nodes.head.hidden = this.nodes.map.hidden = !anyLive;
     this.renderTotals();
   }
   private renderPath(key: string, value: number | undefined, show: boolean, direction = value) {
@@ -116,7 +120,12 @@ export class EnergyFlow {
       if (sources.discharge.length) rows.push(['Battery discharged', energy(result.discharge)]);
       if (sources.charge.length) rows.push(['Battery charged', energy(result.charge)]);
       rows.push(['Self-sufficiency (estimated)', result.sufficiency === undefined ? 'Not available' : `${Math.round(result.sufficiency)}%`]);
-      rows.push(...result.devices.map(d => [d.name, energy(d.value)] as [string, string]));
+      for (const device of result.devices) {
+        const name = device.name === device.statistic
+          ? hass.states[device.statistic]?.attributes.friendly_name || device.name
+          : device.name;
+        rows.push([name, energy(device.value)]);
+      }
     }
     // Keep the definition rows and values stable while unrelated HA states churn.
     const names = rows.map(r => r[0]).join('\u0000');

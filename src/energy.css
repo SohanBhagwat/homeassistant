@@ -167,6 +167,7 @@ h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
   .flow-heading { grid-column: 1 / -1; }
   .flow-map { grid-column: 1; grid-row: 2 / 5; }
   .flow-period, .flow-totals, .flow-note, .energy-flow > .retry { grid-column: 2; }
+  .energy-flow:has(.flow-map[hidden]) > :is(.flow-period, .flow-totals, .flow-note, .retry) { grid-column: 1 / -1; }
 }
 .energy:has(.flow-host:not([hidden])) .kwh { font-size: 36px; }
 @container (max-width: 420px) {

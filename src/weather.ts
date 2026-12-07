@@ -62,6 +62,23 @@ export class FlatwhiteWeatherCard extends HTMLElement {
   private fetchedFor = '';
   private fetchedAt = 0;
   private timer?: ReturnType<typeof setInterval>;
+  private hoursObserver?: ResizeObserver;
+  private updateHourEdges = () => {
+    const hours = this.nodes.hours;
+    const max = hours.scrollWidth - hours.clientWidth;
+    const rtl = getComputedStyle(hours).direction === 'rtl';
+    const offset = rtl ? max + hours.scrollLeft : hours.scrollLeft;
+    const left = offset > 2;
+    const right = max - offset > 2;
+    if (left || right) setAttr(hours, 'data-more', left ? right ? 'left right' : 'left' : 'right');
+    else if (hours.hasAttribute('data-more')) hours.removeAttribute('data-more');
+  };
+
+  private observeHours() {
+    if (!this.isConnected || !this.nodes.hours || this.hoursObserver || typeof ResizeObserver === 'undefined') return;
+    this.hoursObserver = new ResizeObserver(this.updateHourEdges);
+    this.hoursObserver.observe(this.nodes.hours);
+  }
 
   static get observedAttributes() { return ['appearance']; }
   attributeChangedCallback() { this.applyAppearance(); }
@@ -74,8 +91,8 @@ export class FlatwhiteWeatherCard extends HTMLElement {
   }
   set hass(value: Hass) { this.data = value; this.update(); }
   get hass() { return this.data as Hass; }
-  connectedCallback() { this.build(); this.update(); if (!this.timer) this.timer = setInterval(() => { this.fetchedAt = 0; this.update(); }, 30 * 60000); }
-  disconnectedCallback() { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
+  connectedCallback() { this.build(); this.observeHours(); this.update(); if (!this.timer) this.timer = setInterval(() => { this.fetchedAt = 0; this.update(); }, 30 * 60000); }
+  disconnectedCallback() { this.hoursObserver?.disconnect(); this.hoursObserver = undefined; if (this.timer) clearInterval(this.timer); this.timer = undefined; }
   getCardSize() { return 5; }
 
   private get entity(): Entity | undefined { return this.data?.states[this.config.entity]; }
@@ -111,6 +128,8 @@ export class FlatwhiteWeatherCard extends HTMLElement {
     this.nodes.facts = el('div', 'facts');
     this.nodes.hours = el('div', 'hours');
     this.nodes.hours.setAttribute('aria-label', 'Next hours');
+    this.nodes.hours.addEventListener('scroll', this.updateHourEdges, { passive: true });
+    this.observeHours();
     const left = el('div', 'left');
     left.append(now, this.nodes.facts, this.nodes.hours);
 
@@ -187,16 +206,21 @@ export class FlatwhiteWeatherCard extends HTMLElement {
     const hourFmt = new Intl.DateTimeFormat(this.locale, { hour: '2-digit' });
     const upcoming = this.hourly.filter((h) => new Date(h.datetime).getTime() > now.getTime() - 30 * 60000).slice(0, 10);
     const hoursKey = JSON.stringify([this.locale, upcoming.map(h => [h.datetime, this.look(h.condition, new Date(h.datetime)), h.precipitation, h.temperature])]);
-    setChildren(n.hours, hoursKey, () => upcoming.map((h, i) => {
-      const when = new Date(h.datetime);
-      const cell = el('div', 'hour');
-      const l = this.look(h.condition, when);
-      const g = el('span', 'hglyph'); g.style.setProperty('--tint', l.tint); g.append(icon(l.glyph));
-      const rain = (h.precipitation ?? 0) >= 0.2 ? el('span', 'rain', `${(h.precipitation ?? 0).toFixed(1)}`) : el('span', 'rain', '');
-      cell.append(el('span', 'htime', i === 0 ? 'Now' : hourFmt.format(when)), g, rain, el('span', 'htemp', `${Math.round(h.temperature ?? 0)}°`));
-      return cell;
-    }));
+    let hoursChanged = false;
+    setChildren(n.hours, hoursKey, () => {
+      hoursChanged = true;
+      return upcoming.map((h, i) => {
+        const when = new Date(h.datetime);
+        const cell = el('div', 'hour');
+        const l = this.look(h.condition, when);
+        const g = el('span', 'hglyph'); g.style.setProperty('--tint', l.tint); g.append(icon(l.glyph));
+        const rain = (h.precipitation ?? 0) >= 0.2 ? el('span', 'rain', `${(h.precipitation ?? 0).toFixed(1)}`) : el('span', 'rain', '');
+        cell.append(el('span', 'htime', i === 0 ? 'Now' : hourFmt.format(when)), g, rain, el('span', 'htemp', `${Math.round(h.temperature ?? 0)}°`));
+        return cell;
+      });
+    });
     n.hours.hidden = !upcoming.length;
+    if (hoursChanged) this.updateHourEdges();
 
     // Days: one shared min..max scale across the week.
     const days = this.daily.slice(0, 6);
