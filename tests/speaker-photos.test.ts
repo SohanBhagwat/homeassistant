@@ -1,5 +1,5 @@
 import {describe,expect,test} from 'bun:test';
-import {speakerKind} from '../src/home';
+import {devicePhoto, speakerKind} from '../src/photos';
 import type {Hass} from '../src/types';
 
 const hass=(id:string,manufacturer:string,model:string,device_class?:string):Hass=>({states:{[id]:{entity_id:id,state:'idle',attributes:device_class?{device_class}:{}}},entities:{[id]:{device_id:'d'}},devices:{d:{manufacturer,model}},callService:async()=>{}});
@@ -23,7 +23,6 @@ describe('speaker photos', () => {
   });
 });
 
-import {devicePhoto} from '../src/photos';
 test('a device photo is named by maker (first word) and model', () => {
   const h={entities:{'light.x':{device_id:'d'}},devices:{d:{manufacturer:'Signify Netherlands B.V.',model:'Hue color lamp'}}};
   expect(devicePhoto(h,'light.x')).toBe('signify-hue-color-lamp.webp');
