@@ -287,10 +287,35 @@ async function energyScenario(name, options) {
   await configure(page,{energy:{flow:{solar:'sensor.solar_power'}}});
   await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
   await text(energy.locator('.flow-battery .flow-direction'),'64%');
+  await page.evaluate(() => {
+    harness.patch('sensor.grid_power', '400');
+    harness.patch('sensor.solar_power', '0.036');
+    harness.patch('sensor.battery_power', '-36');
+  });
+  const flow = {solar:'sensor.solar_power', battery:'sensor.battery_power'};
+  await configure(page, {energy:{flow:{...flow, battery_charge_source:'solar'}}});
+  await text(energy.locator('.flow-home .flow-value'), '400 W');
+  const direct = energy.locator('.flow-line.solarBattery');
+  const battery = energy.locator('.flow-line.battery');
+  const solar = energy.locator('.flow-line.solar');
+  assert.equal(await direct.getAttribute('marker-end'), 'url(#energy-arrow)');
+  assert.equal(await battery.getAttribute('marker-start'), 'none');
+  assert.equal(await solar.getAttribute('marker-end'), 'none');
+  await page.evaluate(() => harness.patch('sensor.battery_power', '-60'));
+  assert.equal(await direct.getAttribute('marker-end'), 'url(#energy-arrow)');
+  assert.equal(await battery.getAttribute('marker-start'), 'url(#energy-arrow)');
+
+  await configure(page, {energy:{flow:{...flow, battery_charge_source:'auto'}}});
+  assert.equal(await direct.getAttribute('hidden'), '');
+  await page.evaluate(() => harness.patch('sensor.grid_power', '0'));
+  assert.equal(await direct.getAttribute('hidden'), null);
+  await configure(page, {energy:{flow:{...flow, battery_charge_source:'grid'}}});
+  assert.equal(await direct.getAttribute('hidden'), '');
+  assert.equal(await battery.getAttribute('marker-start'), 'url(#energy-arrow)');
   await configure(page,{discover:false,energy:{statistic:'sensor.grid_import',flow:{battery_level:'sensor.battery_soc'}}});
   await text(energy.locator('.flow-battery .flow-value'),'Unavailable');
   await text(energy.locator('.flow-battery .flow-direction'),'64%');
-  report.scenarios.push({name:`${name}-energy`,result:'passed',checks:['Energy settings discovery with partial YAML','live signs and units','matching period totals including devices','Day/Week/Month','offline/missing readings','statistics error recovery','no horizontal overflow']});
+  report.scenarios.push({name:`${name}-energy`,result:'passed',checks:['Energy settings discovery with partial YAML','live signs and units','battery charge source routes','matching period totals including devices','Day/Week/Month','offline/missing readings','statistics error recovery','no horizontal overflow']});
   await context.close();
 }
 

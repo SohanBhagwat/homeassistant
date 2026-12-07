@@ -7,7 +7,14 @@ export interface EnergySources {
   live: { grid: PowerSource[]; solar: PowerSource[]; battery: PowerSource[]; home: PowerSource[]; levels: string[] };
 }
 export interface PowerSource { entity?: string; terms?: { entity: string; factor: number }[]; }
-export interface EnergyFlowConfig { solar?: string; battery?: string; battery_invert?: boolean; battery_level?: string; charger?: string; }
+export interface EnergyFlowConfig {
+  solar?: string;
+  battery?: string;
+  battery_invert?: boolean;
+  battery_charge_source?: 'auto' | 'solar' | 'grid';
+  battery_level?: string;
+  charger?: string;
+}
 export interface EnergySettings { statistic: string; cost?: string; power?: string; sources: EnergySources; }
 const ids = (...v: unknown[]) => [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x))];
 const emptySources = (): EnergySources => ({ grid: [], export: [], solar: [], discharge: [], charge: [], devices: [], live: { grid: [], solar: [], battery: [], home: [], levels: [] } });

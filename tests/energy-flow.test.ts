@@ -134,6 +134,58 @@ describe('Electricity source DOM', () => {
     expect(root.querySelector('.flow-line.solar')?.classList.contains('running')).toBe(false);
     expect(root.querySelector('.flow-line.battery')?.classList.contains('running')).toBe(false);
   });
+  test('battery charge source routes only the available solar and updates arrows in place', async () => {
+    const {hass} = fixture();
+    hass.states['sensor.grid_power'].state = '400';
+    hass.states['sensor.sun'].state = '0.036';
+    hass.states['sensor.pack'].state = '36';
+    const card = document.createElement('flatwhite-energy-card') as any;
+    const cfg = config();
+    const flow = {...cfg.flow, battery_invert: true};
+    card.setConfig({...cfg, flow: {...flow, battery_charge_source: 'solar'}});
+    document.body.append(card); card.hass = hass; await settle();
+    const root = card.shadowRoot as ShadowRoot;
+    const isRunning = (key: string) => root.querySelector(`.flow-line.${key}`)?.classList.contains('running');
+    const arrow = (key: string, end: 'start' | 'end') => root.querySelector(`.flow-line.${key}`)?.getAttribute(`marker-${end}`);
+
+    expect(isRunning('solarBattery')).toBe(true);
+    expect(arrow('solarBattery', 'end')).toBe('url(#energy-arrow)');
+    expect(arrow('solar', 'end')).toBe('none');
+    expect(arrow('battery', 'start')).toBe('none');
+    expect(root.querySelector('.flow-home .flow-value')?.textContent).toBe('400 W');
+    expect(root.querySelector('.flow-solar .flow-value')?.textContent).toBe('36 W');
+
+    hass.states['sensor.pack'].state = '60';
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(true);
+    expect(arrow('battery', 'start')).toBe('url(#energy-arrow)');
+    expect(isRunning('solar')).toBe(false);
+
+    hass.states['sensor.sun'].state = '0.080';
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(true);
+    expect(isRunning('solar')).toBe(true);
+    expect(isRunning('battery')).toBe(false);
+
+    hass.states['sensor.sun'].state = 'unavailable';
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(false);
+    expect(arrow('battery', 'start')).toBe('url(#energy-arrow)');
+
+    hass.states['sensor.sun'].state = '0.080';
+    card.setConfig({...cfg, flow: {...flow, battery_charge_source: 'auto'}});
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(false);
+
+    hass.states['sensor.grid_power'].state = '0';
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(true);
+    card.setConfig({...cfg, flow: {...flow, battery_charge_source: 'grid'}});
+    card.hass = {...hass}; await settle();
+    expect(isRunning('solarBattery')).toBe(false);
+    expect(arrow('solar', 'end')).toBe('url(#energy-arrow)');
+    expect(arrow('battery', 'start')).toBe('url(#energy-arrow)');
+  });
   test('statistics failure has a retry and does not hide live power', async () => {
     const f = fixture(); f.fail(true);
     const card = document.createElement('flatwhite-energy-card') as any;
