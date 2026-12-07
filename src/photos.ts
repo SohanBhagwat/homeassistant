@@ -89,3 +89,14 @@ export function bindFirstPhoto(img: HTMLImageElement, urls: string[], fallback?:
   bindPhoto(img, known || urls[urls.length - 1], fallback);
   void (async () => { for (const u of urls) { if (await hasPhoto(u)) { if (img.dataset.photo !== u) { delete img.dataset.photo; bindPhoto(img, u, fallback); } return; } } })();
 }
+
+/**
+ * A device's own photo file, from its maker and model in Home Assistant's device registry:
+ * "Signify Netherlands B.V." + "Hue color lamp" → signify-hue-color-lamp.webp. The maker is its first word.
+ */
+export function devicePhoto(hass: { entities?: Record<string, any>; devices?: Record<string, any> } | undefined, entity: string): string | undefined {
+  const reg = hass?.entities?.[entity]; const d = reg?.device_id ? hass?.devices?.[reg.device_id] : undefined;
+  const slug = (v: unknown) => String(v || '').toLowerCase().replace(/[™®]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const maker = slug(d?.manufacturer).split('-')[0], model = slug(d?.model);
+  return maker && model ? `${maker}-${model}.webp` : undefined;
+}

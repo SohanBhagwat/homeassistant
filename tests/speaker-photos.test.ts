@@ -22,3 +22,10 @@ describe('speaker photos', () => {
     expect(speakerKind({entity:'media_player.kitchen',name:'Kitchen'}).files).toEqual(['speaker.webp']);
   });
 });
+
+import {devicePhoto} from '../src/photos';
+test('a device photo is named by maker (first word) and model', () => {
+  const h={entities:{'light.x':{device_id:'d'}},devices:{d:{manufacturer:'Signify Netherlands B.V.',model:'Hue color lamp'}}};
+  expect(devicePhoto(h,'light.x')).toBe('signify-hue-color-lamp.webp');
+  expect(devicePhoto(h,'light.none')).toBeUndefined();
+});
