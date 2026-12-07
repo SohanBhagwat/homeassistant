@@ -147,6 +147,15 @@ and the cards pick them up. Transparent PNG or WebP cut-outs look best. Any file
 | `coffee-<model>-<finish>.webp` | Coffee card, e.g. `coffee-micra-cream.webp` (models `micra`, `mini`, `mini-r`) |
 | `wordmark-<model>.svg`, `la-marzocco.svg` | Optional logos on the coffee card (used as masks, so any single-colour SVG works) |
 
+**Photos by model.** Speakers, screens and lights also look for a photo of their own model, named after the maker (the first word of the manufacturer in Home Assistant's device page) and the model, lower case with dashes. A model's photo wins over the generic one above; without either the tile keeps its icon.
+
+| Device in Home Assistant | File |
+| --- | --- |
+| Sonos · Ray | `sonos-ray.webp` |
+| Apple · HomePod Mini | `apple-homepod-mini.webp` |
+| Signify Netherlands B.V. · Hue color lamp | `signify-hue-color-lamp.webp` (shown in the light tile's button) |
+| Shelly · Shelly Plug S Gen3 | `shelly-shelly-plug-s-gen3.webp` |
+
 To keep the photos somewhere else, set `photos: /local/your/folder` on the card.
 
 ## What it finds on its own
