@@ -54,12 +54,12 @@ export class EnergyFlow {
     if (sig !== this.signature) { this.signature = sig; this.generation++; this.cache.clear(); }
     const live = liveEnergy(hass, config), s = config.sources, f = config.flow;
     // No live power sensor at all: the diagram would only say "Unavailable", so show just the period totals.
-    const anyLive = (['solar', 'grid', 'home', 'battery', 'charger'] as const).some(k => live[k] !== undefined);
-    this.nodes.head.hidden = this.nodes.map.hidden = !anyLive;
+    let anyLive = false;
     setText(this.nodes.status, hass.connection?.connected === false ? 'Offline' : 'Live readings');
     for (const key of ['solar', 'grid', 'home', 'battery', 'charger'] as const) {
       const show = key === 'home' || key === 'grid' || key === 'solar' && !!(s?.solar.length || f?.solar) || key === 'battery' && !!(s?.charge.length || s?.discharge.length || f?.battery || f?.battery_level) || key === 'charger' && !!f?.charger;
       const node = this.nodes[key]; node.hidden = !show;
+      if (show && live[key] !== undefined) anyLive = true;
       const value = live[key];
       setText(node.querySelector('.flow-value')!, powerLabel(value, hass.locale?.language));
       let direction = '';
@@ -77,6 +77,7 @@ export class EnergyFlow {
       const entity = key === 'grid' ? config.power : key === 'home' ? undefined : key === 'battery' ? f?.battery : f?.[key];
       (node as HTMLButtonElement).disabled = !entity;
     }
+    this.nodes.head.hidden = this.nodes.map.hidden = !anyLive;
     // With no grid import, simultaneous solar generation and battery charging
     // can be shown directly. With mixed supplies the routing is ambiguous.
     const direct = live.grid !== undefined && live.grid <= 0 && live.solar !== undefined && live.solar > 10 && live.battery !== undefined && live.battery < -10;
