@@ -32,7 +32,8 @@ export function speakerKind(m:{entity:string;name:string},hass?:Hass):{files:str
   const slug=(v:unknown)=>String(v||'').toLowerCase().replace(/[™®]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const maker=slug(d?.manufacturer).replace(/-electronics$|-inc$/,''),model=slug(d?.model);const own=maker&&model?[`${maker}-${model}.webp`]:[];
   const k=[m.entity,m.name,d?.manufacturer,d?.model].join(' ').toLowerCase();
-  if(cls==='tv')return {files:[...own,'tv.webp'],glyph:'mdi:television'};
+  // Some TV integrations leave device_class out: a TV maker's player that isn't a speaker or soundbar is the TV.
+  if(cls==='tv'||(!cls&&/^(samsung|lg|sony|philips|hisense|tcl|panasonic|vizio)/.test(maker)&&!/sound|bar|speaker/.test(k)))return {files:[...own,'tv.webp'],glyph:'mdi:television'};
   if(k.includes('homepod'))return {files:[...own,'homepod-mini.webp','speaker.webp'],glyph:'mdi:speaker'};
   if(k.includes('sonos'))return {files:[...own,'sonos-one.webp','speaker.webp'],glyph:'mdi:speaker'};
   if(cls==='speaker'||cls==='receiver')return {files:[...own,'speaker.webp'],glyph:'mdi:speaker'};

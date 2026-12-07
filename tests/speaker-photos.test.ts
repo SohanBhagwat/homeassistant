@@ -11,6 +11,9 @@ describe('speaker photos', () => {
   test('a TV named without "TV" is a TV', () => {
     expect(speakerKind({entity:'media_player.samsung_qn700b_55',name:'Samsung QN700B 55'},hass('media_player.samsung_qn700b_55','Samsung Electronics','QE55QN700BTXXH','tv')).files).toEqual(['samsung-qe55qn700btxxh.webp','tv.webp']);
   });
+  test('a TV maker\'s player without device_class is a TV', () => {
+    expect(speakerKind({entity:'media_player.samsung_qn700b_55',name:'Samsung QN700B 55'},hass('media_player.samsung_qn700b_55','Samsung Electronics','QE55QN700BTXXH')).glyph).toBe('mdi:television');
+  });
   test('a HomePod named after its room still gets the HomePod photo', () => {
     expect(speakerKind({entity:'media_player.office',name:'Office'},hass('media_player.office','Apple','HomePod Mini')).files).toEqual(['apple-homepod-mini.webp','homepod-mini.webp','speaker.webp']);
   });
