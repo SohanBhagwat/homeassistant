@@ -186,6 +186,30 @@ describe('Electricity source DOM', () => {
     expect(arrow('solar', 'end')).toBe('url(#energy-arrow)');
     expect(arrow('battery', 'start')).toBe('url(#energy-arrow)');
   });
+  test('shows history without a live diagram and uses friendly names only for unnamed devices', async () => {
+    const {hass} = fixture();
+    hass.states['sensor.ev_energy'] = {state:'1', attributes:{friendly_name:'Garage charger'}};
+    hass.states['sensor.named'] = {state:'1', attributes:{friendly_name:'Dishwasher'}};
+    const cfg = settings();
+    cfg.sources.devices = [
+      {statistic:'sensor.ev_energy', name:'sensor.ev_energy'},
+      {statistic:'sensor.named', name:'Kitchen plug'},
+    ];
+    delete hass.states['sensor.grid_power'];
+    delete hass.states['sensor.soc'];
+    const card = document.createElement('flatwhite-energy-card') as any;
+    card.setConfig(cfg); document.body.append(card); card.hass = hass; await settle();
+    const root = card.shadowRoot as ShadowRoot;
+    const diagram = root.querySelector<HTMLElement>('.flow-map')!;
+    expect(diagram.hidden).toBe(true);
+    expect(root.querySelector('.flow-heading')?.hasAttribute('hidden')).toBe(true);
+    expect(root.querySelector('.flow-totals')?.textContent).toContain('Garage charger');
+    expect(root.querySelector('.flow-totals')?.textContent).toContain('Kitchen plug');
+    expect(root.querySelector('.flow-totals')?.textContent).not.toContain('Dishwasher');
+    hass.states['sensor.grid_power'] = {state:'0', attributes:{unit_of_measurement:'W'}};
+    card.hass = {...hass}; await settle();
+    expect(diagram.hidden).toBe(false);
+  });
   test('statistics failure has a retry and does not hide live power', async () => {
     const f = fixture(); f.fail(true);
     const card = document.createElement('flatwhite-energy-card') as any;
