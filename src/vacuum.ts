@@ -102,7 +102,8 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     const titles = el('div', 'titles');
     this.nodes.name = el('h2');
     this.nodes.status = el('p', 'status');
-    titles.append(this.nodes.name, this.nodes.status);
+    this.nodes.issue = el('span', 'issue'); this.nodes.issue.setAttribute('role', 'status'); this.nodes.issue.hidden = true;
+    titles.append(this.nodes.name, this.nodes.status, this.nodes.issue);
     this.nodes.battery = el('span', 'chip');
     const product = el('img', 'product');
     product.alt = '';
@@ -398,9 +399,11 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     primary.disabled = this.busy || !connected(this.data) || state === 'unavailable' || state === 'returning';
     (n.dock as HTMLButtonElement).disabled = this.busy || !connected(this.data) || state === 'docked' || state === 'returning';
 
+    // What the robot itself reports (water tank dry, bin full …): a chip with an icon under the status, not an error line.
     const err = this.e('sensor', 'error')?.state;
-    if (!this.busy && err && !/^no.?error$/i.test(err) && err !== 'unknown' && err !== 'unavailable') this.setError(readable(err));
-    else if (!this.busy && n.error.textContent && !n.error.textContent.startsWith("The vacuum didn't")) this.setError('');
+    const issue = err && !/^no.?error$/i.test(err) && err !== 'unknown' && err !== 'unavailable' ? readable(err) : '';
+    setChildren(n.issue, issue, () => issue ? [icon(issueIcon(issue)), el('span', '', issue)] : []);
+    n.issue.hidden = !issue;
   }
 }
 
@@ -423,4 +426,10 @@ function calibration(points: unknown): Calibration | undefined {
       return { x: p0.vacuum.x + (d * u - b * w) / det, y: p0.vacuum.y + (-c * u + a * w) / det };
     },
   };
+}
+
+/** An icon for what the robot reports, by its words. */
+export function issueIcon(text: string) {
+  const t = text.toLowerCase();
+  return /water|tank/.test(t) ? 'mdi:water-off-outline' : /dust|bin|bag/.test(t) ? 'mdi:delete-empty-outline' : /mop|pad/.test(t) ? 'mdi:spray-bottle' : /brush/.test(t) ? 'mdi:broom' : /filter/.test(t) ? 'mdi:air-filter' : /charg|battery|dock|station/.test(t) ? 'mdi:battery-alert-variant-outline' : /stuck|wheel|trapped|lift/.test(t) ? 'mdi:robot-vacuum-alert' : 'mdi:alert-circle-outline';
 }
