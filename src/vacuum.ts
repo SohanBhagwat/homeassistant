@@ -400,8 +400,10 @@ export class FlatwhiteVacuumCard extends HTMLElement {
     (n.dock as HTMLButtonElement).disabled = this.busy || !connected(this.data) || state === 'docked' || state === 'returning';
 
     // What the robot itself reports (water tank dry, bin full …): a chip with an icon under the status, not an error line.
-    const err = this.e('sensor', 'error')?.state;
-    const issue = err && !/^no.?error$/i.test(err) && err !== 'unknown' && err !== 'unavailable' ? readable(err) : '';
+    const report = this.e('sensor', 'error')?.state.trim();
+    const issue = report && !/^(?:no[ _-]?errors?|none|ok|0|unknown|unavailable)$/i.test(report)
+      ? readable(report)
+      : '';
     setChildren(n.issue, issue, () => issue ? [icon(issueIcon(issue)), el('span', '', issue)] : []);
     n.issue.hidden = !issue;
   }
@@ -428,8 +430,18 @@ function calibration(points: unknown): Calibration | undefined {
   };
 }
 
-/** An icon for what the robot reports, by its words. */
+const ISSUE_ICONS: [RegExp, string][] = [
+  [/\b(?:water|tank)\b/, 'mdi:water-off-outline'],
+  [/\b(?:dust|dustbin|bin|bag)\b/, 'mdi:delete-empty-outline'],
+  [/\b(?:mop|pad)\b/, 'mdi:spray-bottle'],
+  [/\bbrush\b/, 'mdi:broom'],
+  [/\bfilter\b/, 'mdi:air-filter'],
+  [/\b(?:stuck|wheel|trapped|lifted)\b/, 'mdi:robot-vacuum-alert'],
+  [/\b(?:charg(?:e|er|ing)|battery|dock|docking|station)\b/, 'mdi:battery-alert-variant-outline'],
+];
+
+/** Pick an icon from the robot report. */
 export function issueIcon(text: string) {
-  const t = text.toLowerCase();
-  return /water|tank/.test(t) ? 'mdi:water-off-outline' : /dust|bin|bag/.test(t) ? 'mdi:delete-empty-outline' : /mop|pad/.test(t) ? 'mdi:spray-bottle' : /brush/.test(t) ? 'mdi:broom' : /filter/.test(t) ? 'mdi:air-filter' : /charg|battery|dock|station/.test(t) ? 'mdi:battery-alert-variant-outline' : /stuck|wheel|trapped|lift/.test(t) ? 'mdi:robot-vacuum-alert' : 'mdi:alert-circle-outline';
+  const words = text.toLowerCase().replace(/_/g, ' ');
+  return ISSUE_ICONS.find(([pattern]) => pattern.test(words))?.[1] ?? 'mdi:alert-circle-outline';
 }
