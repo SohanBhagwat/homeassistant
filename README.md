@@ -158,7 +158,7 @@ With no options at all, Flatwhite reads your Home Assistant setup:
 | Rooms | Your **areas** (in floor order when you use floors). Only areas with something to show get a page. |
 | Lights | Every light that has an area, named without the room ("Living room Sofa lamp" becomes "Sofa lamp"). Hidden lights and light groups are skipped. |
 | Listening and TV | Media players that have an area. One that reports itself as a TV gets the TV card. |
-| Climate | Air conditioners and heat pumps (`climate.*`) that have an area. Each room's temperature comes from a temperature sensor in that area, else from the air conditioner there. |
+| Climate | Air conditioners and heat pumps (`climate.*`) that have an area. Devices with a target range get separate heating and cooling setpoints. Each room's temperature comes from a temperature sensor in that area, else from the air conditioner there. |
 | Weather | Your forecast (`weather.forecast_home`, or the first weather entity). |
 | Coffee | The La Marzocco integration's main switch. |
 | Car | Tesla Fleet, Teslemetry or Tessie (any `sensor.…_battery_range`), or Stellantis Vehicles (matched by translation key, so any language). |
