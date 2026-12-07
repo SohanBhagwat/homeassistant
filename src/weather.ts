@@ -111,6 +111,9 @@ export class FlatwhiteWeatherCard extends HTMLElement {
     this.nodes.facts = el('div', 'facts');
     this.nodes.hours = el('div', 'hours');
     this.nodes.hours.setAttribute('aria-label', 'Next hours');
+    const edges = () => { const h = this.nodes.hours; const more = [h.scrollLeft > 2 ? 'left' : '', h.scrollLeft + h.clientWidth < h.scrollWidth - 2 ? 'right' : ''].filter(Boolean).join(' '); if (more) h.dataset.more = more; else delete h.dataset.more; };
+    this.nodes.hours.addEventListener('scroll', edges, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(edges).observe(this.nodes.hours);
     const left = el('div', 'left');
     left.append(now, this.nodes.facts, this.nodes.hours);
 
@@ -197,6 +200,7 @@ export class FlatwhiteWeatherCard extends HTMLElement {
       return cell;
     }));
     n.hours.hidden = !upcoming.length;
+    n.hours.dispatchEvent(new Event('scroll'));
 
     // Days: one shared min..max scale across the week.
     const days = this.daily.slice(0, 6);

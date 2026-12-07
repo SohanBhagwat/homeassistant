@@ -43,6 +43,7 @@ export class EnergyFlow {
     this.nodes.note.setAttribute('aria-live', 'polite');
     this.nodes.retry = el('button', 'retry', 'Try again'); (this.nodes.retry as HTMLButtonElement).type = 'button'; this.nodes.retry.hidden = true;
     this.nodes.retry.addEventListener('click', () => { this.cache.delete(`${this.from}-${this.to}`); this.renderTotals(); });
+    this.nodes.head = head; this.nodes.map = map;
     this.element.append(head, map, this.nodes.period, this.nodes.totals, this.nodes.note, this.nodes.retry);
   }
   destroy() { this.generation++; this.cache.clear(); this.observer?.disconnect();this.observer=undefined;document.removeEventListener('visibilitychange',this.visibility);this.listening=false; }
@@ -52,6 +53,9 @@ export class EnergyFlow {
     const sig = JSON.stringify(config.sources);
     if (sig !== this.signature) { this.signature = sig; this.generation++; this.cache.clear(); }
     const live = liveEnergy(hass, config), s = config.sources, f = config.flow;
+    // No live power sensor at all: the diagram would only say "Unavailable", so show just the period totals.
+    const anyLive = (['solar', 'grid', 'home', 'battery', 'charger'] as const).some(k => live[k] !== undefined);
+    this.nodes.head.hidden = this.nodes.map.hidden = !anyLive;
     setText(this.nodes.status, hass.connection?.connected === false ? 'Offline' : 'Live readings');
     for (const key of ['solar', 'grid', 'home', 'battery', 'charger'] as const) {
       const show = key === 'home' || key === 'grid' || key === 'solar' && !!(s?.solar.length || f?.solar) || key === 'battery' && !!(s?.charge.length || s?.discharge.length || f?.battery || f?.battery_level) || key === 'charger' && !!f?.charger;
@@ -110,7 +114,9 @@ export class EnergyFlow {
       if (sources.discharge.length) rows.push(['Battery discharged', energy(result.discharge)]);
       if (sources.charge.length) rows.push(['Battery charged', energy(result.charge)]);
       rows.push(['Self-sufficiency (estimated)', result.sufficiency === undefined ? 'Not available' : `${Math.round(result.sufficiency)}%`]);
-      rows.push(...result.devices.map(d => [d.name, energy(d.value)] as [string, string]));
+      // Energy settings without a device name list the statistic id; the entity's own name reads better.
+      const named = (n: string) => String(hass.states[n]?.attributes.friendly_name || n);
+      rows.push(...result.devices.map(d => [named(d.name), energy(d.value)] as [string, string]));
     }
     // Keep the definition rows and values stable while unrelated HA states churn.
     const names = rows.map(r => r[0]).join('\u0000');
